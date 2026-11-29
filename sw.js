@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v36-cash-breakdown`;
+const CACHE = `${CACHE_PREFIX}v37-wealth-forecast`;
 const ASSETS = [
   "./index.html",
   "./styles.css?v=30",
