@@ -33,6 +33,7 @@
     <button data-view="currencies">Währungen</button>
     <button data-view="dividends">Dividenden</button>
     <button data-view="forecast">Forecast</button>
+    <button data-view="wealthforecast">Vermögensprognose</button>
     <button data-view="goals">Ziele</button>
     <button data-view="allocation">Allokation</button>
     <button data-view="realestate">Immobilien</button>
@@ -275,6 +276,20 @@
     </div>
   </section>
 
+  <section id="wealthforecast" class="view">
+<div class="grid2"><div class="card controls"><h2>Vermögensprognose · Annahmen</h2>
+<div class="field"><label>Depot</label><select id="wfBroker"><option value="">Gesamtportfolio</option></select></div>
+<div class="sub" id="wfStart"></div><div class="forecastline" id="wfYield">–</div><div class="sub">Underlying Dividend Yield · automatisch aus Depotwert und Jahresdividenden, ohne Cash-Zinsen</div>
+<div class="control"><label><span>Kurswachstum p.a. (ohne Dividenden)</span><b id="wfGrowthLabel"></b></label><input id="wfGrowth" type="range" min="-10" max="20" step=".5" value="6"></div>
+<div class="control"><label><span>Sparrate (% der synchronisierten Sparpläne)</span><b id="wfSavingLabel"></b></label><input id="wfSaving" type="range" min="0" max="200" step="5" value="100"></div>
+<div class="field"><label>Alternative monatliche Sparrate € (leer = automatisch)</label><input id="wfOverride" type="number" min="0" step="100" placeholder="Automatisch"></div>
+<div class="field"><label>Zusätzliche Investitionen pro Jahr €</label><input id="wfBonus" type="number" min="0" value="0" step="1000"></div>
+<div class="field"><label>Effektive Steuer auf Dividenden (%)</label><input id="wfTax" type="number" min="0" max="100" value="0" step=".5"></div>
+<div class="field"><label><input id="wfReinvest" type="checkbox" checked> Nettodividenden reinvestieren</label></div>
+<div class="field"><label><input id="wfReal" type="checkbox"> Kaufkraftbereinigt anzeigen</label><input id="wfInflation" type="number" min="0" max="20" value="2" step=".25" aria-label="Inflation in Prozent"></div>
+<div class="sub">Konstanter aktueller Depot-Yield; Ausschüttungen wachsen mit dem Depotwert. Cash-Zinsen separat aus dem Sync, Immobilien-Eigenkapital konstant. Keine Kursgewinnsteuer. Nicht reinvestierte Dividenden bleiben als unverzinstes Cash erhalten.</div>
+</div><div class="card"><h2>Vermögen nach 12–120 Monaten</h2><div class="forecastline" id="wfEnd"></div><div id="wfChart"></div><div class="tablebox"><table><thead><tr><th>Zeitraum</th><th>Depot</th><th>Cash</th><th>Vermögen</th><th>Div. p.a.</th><th>Div. / Monat</th><th>Einzahlungen</th></tr></thead><tbody id="wfRows"></tbody></table></div><div class="sub" id="wfMilestone"></div></div></div>
+</section>
   <section id="goals" class="view">
     <div class="card">
       <div class="split"><div><h2>Ziele / Financial Freedom</h2><div class="sub">Ziele sind komplett manuell definierbar und bleiben lokal in Portfolio OS gespeichert.</div></div><button class="btn" id="newGoalBtn">+ Ziel hinzufügen</button></div>
@@ -1786,7 +1801,7 @@ function render(){
   renderBrokerBars();
   renderPortfolioOverviewTable(agg,t);
 
-  renderDividends();renderForecast();renderData();renderRealEstate();renderAnalysis();renderCurrencyExposure();renderGrowth();renderWatchlist();renderCalendar();renderHistory();renderGoals();renderAllocation();renderGrowthDiagnostics();if(selectedAssetName)renderAssetDetail(selectedAssetName);
+  renderDividends();renderForecast();renderWealthForecast();renderData();renderRealEstate();renderAnalysis();renderCurrencyExposure();renderGrowth();renderWatchlist();renderCalendar();renderHistory();renderGoals();renderAllocation();renderGrowthDiagnostics();if(selectedAssetName)renderAssetDetail(selectedAssetName);
 }
 function watchlistRangeClass(value){
   const s=String(value||"").toLowerCase();
@@ -1818,6 +1833,38 @@ function renderWatchlist(){
   setText("wSyncedAt",localStorage.getItem("portfolio_os_v4_last_sync")||"noch nicht synchronisiert");
   setHtml("watchlistBody",rows.map(watchlistRowHtml).join("")||'<tr><td colspan="11" class="empty-state">Noch keine Watchlist synchronisiert. Bitte unter Sync einmal aktualisieren.</td></tr>');
 }
+
+function renderWealthForecast(){
+ const el=id=>document.getElementById(id), select=el("wfBroker");
+ if(!select)return;
+ const selected=select.value, brokers=[...new Set(positions.map(p=>String(p.broker||"")).filter(Boolean))].sort();
+ select.replaceChildren(new Option("Gesamtportfolio",""),...brokers.map(b=>new Option(b,b)));
+ select.value=brokers.includes(selected)?selected:"";
+ const all=!select.value, rows=all?positions:positions.filter(p=>String(p.broker||"")===select.value), t=totals();
+ const start=rows.reduce((a,p)=>a+(+p.value||0),0), dividend=rows.reduce((a,p)=>a+(+p.annual_div||0),0), yieldRate=start>0?Math.max(0,dividend/start):0;
+ const plan=rows.reduce((a,p)=>a+(+p.monthly||0),0), override=el("wfOverride").value;
+ const saving=Math.max(0,override===""?plan*(+el("wfSaving").value)/100:(+override||0));
+ const growth=+el("wfGrowth").value/100, bonus=Math.max(0,+el("wfBonus").value||0), tax=Math.min(1,Math.max(0,(+el("wfTax").value||0)/100)), reinvest=el("wfReinvest").checked;
+ const inflation=el("wfReal").checked?Math.max(0,(+el("wfInflation").value||0)/100):0;
+ const cashStart=all?t.cash:0, equity=all?propertyTotals().equity:0, cashRate=cashStart>0?Math.max(0,t.cashInterest/cashStart):0;
+ let p=start,c=cashStart,paid=0,con=0,hit=null;const data=[];
+ for(let m=0;m<=120;m++){
+  if(m){const payout=p*yieldRate/12*(1-tax),deposit=saving+(m%12===0?bonus:0);p=p*Math.pow(1+growth,1/12)+deposit+(reinvest?payout:0);c*=Math.pow(1+cashRate,1/12);if(!reinvest)paid+=payout;con+=deposit;}
+  const factor=Math.pow(1+inflation,m/12), total=(p+c+paid+equity)/factor;
+  if(hit===null&&total>=1000000)hit=m;
+  data.push({m,p:p/factor,c:(c+paid)/factor,total,d:p*yieldRate/factor,con});
+ }
+ el("wfStart").textContent="Depot: "+euro(start)+" · Bruttodividende p.a.: "+euro(dividend)+" · Cash: "+euro(cashStart)+" · Immobilien netto: "+euro(equity);
+ el("wfYield").textContent=start>0?pct(yieldRate*100,2):"–";
+ el("wfGrowthLabel").textContent=pct(growth*100,1);el("wfSavingLabel").textContent=euro(saving)+" / Monat";
+ el("wfEnd").textContent=euro(data[120].total)+" nach 10 Jahren";
+ el("wfRows").innerHTML=[12,24,36,60,120].map(m=>{const a=data[m];return "<tr><td>"+(m<=36?m+" Monate":m/12+" Jahre")+"</td>"+[a.p,a.c,a.total,a.d,a.d/12,a.con].map(v=>"<td>"+euro(v)+"</td>").join("")+"</tr>"}).join("");
+ const max=Math.max(1,...data.map(a=>a.total)), pts=data.map(a=>(12+a.m/120*296)+","+(108-a.total/max*96)).join(" ");
+ el("wfChart").innerHTML='<svg viewBox="0 0 320 120" width="100%" role="img" aria-label="Vermögensentwicklung über zehn Jahre"><path d="M12 108 H308" stroke="currentColor" opacity=".3"/><polyline points="'+pts+'" fill="none" stroke="#429a78" stroke-width="2.5"/></svg>';
+ el("wfMilestone").textContent=(hit===null?"Millionenziel innerhalb von 10 Jahren nicht erreicht":"Millionenziel nach "+hit+" Monaten erreicht")+" · "+(inflation?"Kaufkraftbereinigt (Einzahlungen nominal)":"Nominal")+" · Dividenden brutto";
+}
+["wfBroker","wfGrowth","wfSaving","wfOverride","wfBonus","wfTax","wfReinvest","wfReal","wfInflation"].forEach(id=>document.getElementById(id).addEventListener("input",renderWealthForecast));
+
 function renderForecast(){
   const gv=+document.getElementById("fg").value,growthOverride=gv<0?null:gv,scale=+document.getElementById("fc").value/100,reinvest=+document.getElementById("fr").value===1;
   document.getElementById("fgLabel").textContent=growthOverride===null?"Expected Growth je Position":pct(growthOverride,1);
