@@ -288,7 +288,19 @@
 <div class="field"><label><input id="wfReinvest" type="checkbox" checked> Nettodividenden reinvestieren</label></div>
 <div class="field"><label><input id="wfReal" type="checkbox"> Kaufkraftbereinigt anzeigen</label><input id="wfInflation" type="number" min="0" max="20" value="2" step=".25" aria-label="Inflation in Prozent"></div>
 <div class="sub">Konstanter aktueller Depot-Yield; Ausschüttungen wachsen mit dem Depotwert. Cash-Zinsen separat aus dem Sync, Immobilien-Eigenkapital konstant. Keine Kursgewinnsteuer. Nicht reinvestierte Dividenden bleiben als unverzinstes Cash erhalten.</div>
-</div><div class="card"><h2>Vermögen nach 12–120 Monaten</h2><div class="forecastline" id="wfEnd"></div><div id="wfChart"></div><div class="tablebox"><table><thead><tr><th>Zeitraum</th><th>Depot</th><th>Cash</th><th>Vermögen</th><th>Div. p.a.</th><th>Div. / Monat</th><th>Einzahlungen</th></tr></thead><tbody id="wfRows"></tbody></table></div><div class="sub" id="wfMilestone"></div></div></div>
+</div><div class="card"><h2>Vermögen nach 12–120 Monaten</h2><div class="forecastline" id="wfEnd"></div><div id="wfChart"></div><style>
+#wealthforecast .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#wealthforecast .grid2>.card{min-width:0}
+#wfRows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:12px 0}
+.wf-result{min-width:0;border:1px solid var(--border,#8884);border-radius:12px;padding:12px}
+.wf-result .wf-total{font-size:clamp(22px,5vw,30px);font-weight:750;line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:5px 0 12px}
+.wf-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wf-metrics>div{min-width:0}
+.wf-metrics strong{display:block;font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wf-result:last-child{grid-column:1/-1}
+#wealthforecast #wfEnd{overflow-wrap:anywhere}
+@media(max-width:800px){#wealthforecast .grid2{grid-template-columns:minmax(0,1fr)}}
+</style><div id="wfRows"></div><div class="sub" id="wfMilestone"></div></div></div>
 </section>
   <section id="goals" class="view">
     <div class="card">
@@ -1858,7 +1870,7 @@ function renderWealthForecast(){
  el("wfYield").textContent=start>0?pct(yieldRate*100,2):"–";
  el("wfGrowthLabel").textContent=pct(growth*100,1);el("wfSavingLabel").textContent=euro(saving)+" / Monat";
  el("wfEnd").textContent=euro(data[120].total)+" nach 10 Jahren";
- el("wfRows").innerHTML=[12,24,36,60,120].map(m=>{const a=data[m];return "<tr><td>"+(m<=36?m+" Monate":m/12+" Jahre")+"</td>"+[a.p,a.c,a.total,a.d,a.d/12,a.con].map(v=>"<td>"+euro(v)+"</td>").join("")+"</tr>"}).join("");
+ el("wfRows").innerHTML=[12,24,36,60,120].map(m=>{const a=data[m];return '<article class="wf-result"><div class="label">'+(m<=36?m+" Monate":m/12+" Jahre")+'</div><div class="wf-total">'+euro(a.total)+'</div><div class="wf-metrics">'+[["Depotwert",a.p],["Cash",a.c],["Dividende / Monat",a.d/12],["Dividende p.a.",a.d],["Neue Einzahlungen",a.con],["Immobilien netto",a.total-a.p-a.c]].map(([label,v])=>'<div><div class="sub">'+label+'</div><strong>'+euro(v)+'</strong></div>').join("")+'</div></article>'}).join("");
  const max=Math.max(1,...data.map(a=>a.total)), pts=data.map(a=>(12+a.m/120*296)+","+(108-a.total/max*96)).join(" ");
  el("wfChart").innerHTML='<svg viewBox="0 0 320 120" width="100%" role="img" aria-label="Vermögensentwicklung über zehn Jahre"><path d="M12 108 H308" stroke="currentColor" opacity=".3"/><polyline points="'+pts+'" fill="none" stroke="#429a78" stroke-width="2.5"/></svg>';
  el("wfMilestone").textContent=(hit===null?"Millionenziel innerhalb von 10 Jahren nicht erreicht":"Millionenziel nach "+hit+" Monaten erreicht")+" · "+(inflation?"Kaufkraftbereinigt (Einzahlungen nominal)":"Nominal")+" · Dividenden brutto";
