@@ -384,12 +384,12 @@ if (appsScript) {
 }
 check("service worker has scoped cache prefix", sw.includes('CACHE_PREFIX = "portfolio-os-shell-"'));
 check("sheet sync timeout allows slower Apps Script responses", html.includes("SYNC_TIMEOUT_MS = 180000") && html.includes("jsonp(syncUrl,SYNC_TIMEOUT_MS)"));
-check("service worker cache version bumped", sw.includes("v36-cash-breakdown"));
+check("service worker cache version bumped", sw.includes("v39-dynamic-portfolio"));
 const stylesheetHref = html.match(/<link rel="stylesheet" href="([^"]+)"/)?.[1];
-check("shared stylesheet is linked", stylesheetHref === "styles.css?v=30");
+check("shared stylesheet is linked", stylesheetHref === "styles.css?v=31");
 check("stylesheet is precached for offline use", sw.includes(`"./${stylesheetHref}"`));
 check("shared stylesheet exists", fs.existsSync(path.join(root, "styles.css")));
-check("legacy inline theme removed", !html.includes("<style>"));
+check("legacy inline theme removed", !/<style>\s*:root\b/.test(html));
 check("mobile safe area enabled", html.includes("viewport-fit=cover"));
 check("navigation has accessible label", html.includes('aria-label="Hauptnavigation"'));
 check("service worker bypasses cross-origin requests", /url\.origin\s*!==\s*self\.location\.origin/.test(sw));

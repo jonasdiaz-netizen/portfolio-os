@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <title>Portfolio OS</title>
-<link rel="stylesheet" href="styles.css?v=30">
+<link rel="stylesheet" href="styles.css?v=31">
 
 <meta name="theme-color" content="#0b0e14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,6 +27,7 @@
   <nav class="nav" aria-label="Hauptnavigation">
     <button class="active" data-view="dashboard" aria-current="page">Dashboard</button>
     <button data-view="portfolio">Portfolio</button>
+    <button data-view="dynamicportfolio">Dynamic Portfolio</button>
     <button data-view="growth">Growth</button>
     <button data-view="watchlist">Watchlist</button>
     <button data-view="analysis">Analyse</button>
@@ -491,6 +492,36 @@
         Das Sheet selbst bleibt privat. Der Endpunkt liefert Daten nur mit dem in der App und im Script hinterlegten Geheimschlüssel.
       </div>
     </div>
+  </section>
+
+  <section id="dynamicportfolio" class="view">
+    <div class="card">
+      <h2>Dynamic Portfolio · Scalable I</h2>
+      <p class="sub" id="dpSource">Importiere einen privaten Scalable-CLI-Report oder lade Beispieldaten.</p>
+      <div class="dynamic-controls">
+        <label class="field" for="dpFile">Privaten Brokerreport importieren<input id="dpFile" type="file" accept=".json,application/json"></label>
+        <label class="field" for="dpBudget">Monatsbudget (€)<input id="dpBudget" type="number" min="0" step=".01" inputmode="decimal"></label>
+      </div>
+      <div class="toolbar">
+        <button class="btn secondary" type="button" id="dpDemo">Beispieldaten laden</button>
+        <button class="btn secondary" type="button" id="dpStrategy">Strategie exportieren</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Zielgewichte und Sparraten</h2>
+      <div id="dpRows"></div>
+      <div class="toolbar">
+        <button class="btn" type="button" id="dpRun">Neu berechnen</button>
+        <button class="btn secondary" type="button" id="dpReview" disabled>Änderungen zur Freigabe prüfen</button>
+      </div>
+      <p class="sub" id="dpStatus" role="status"></p>
+      <div id="dpChanges" hidden></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Portfolioallokation</h2><div id="dpAllocation">–</div></div>
+      <div class="card"><h2>Entwicklungsvorschau</h2><p class="sub">Monatliche Neuberechnung bei konstanten Kursen, ohne Gebühren.</p><div id="dpProjection">–</div></div>
+    </div>
+    <div class="card"><h2>Historie</h2><div id="dpHistory"></div></div>
   </section>
 
   <footer class="footer"><span>Portfolio OS <span class="footer-version">v17.1</span></span><span>Google-Sheet-Sync · lokal gespeichert</span></footer>
@@ -2474,5 +2505,7 @@ if ("serviceWorker" in navigator) {
 }
 </script>
 
+<script defer src="dynamic-portfolio.js?v=1"></script>
+<script defer src="dynamic-portfolio-ui.js?v=1"></script>
 </body>
 </html>

@@ -1,0 +1,67 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { targets, defaultStrategy, calculate, project } = require("../dynamic-portfolio");
+const { collect } = require("../scripts/scalable-preview.cjs");
+const [etf, alphabet, amazon] = targets.map(row => row.isin);
+const microsoft = "US5949181045";
+const amountFor = (proposal, isin) => proposal.rows.find(row => row.isin === isin).newRate;
+const snapshot = {
+  source: "demo", version: 1, portfolio: "Scalable I", syncedAt: "2026-12-01T10:00:00Z",
+  positions: [], plans: [], limits: Object.fromEntries(targets.map(({ isin }) => [isin, { min: 100, max: 500000 }]))
+};
+const baseline = calculate(snapshot, defaultStrategy);
+assert.equal(baseline.invested, 200000);
+assert.equal(amountFor(baseline, etf), 100000);
+assert.equal(amountFor(baseline, alphabet), 30000);
+const concentrated = {
+  ...snapshot, otherValue: 200000,
+  positions: [{ isin: alphabet, value: 5000000 }, { isin: microsoft, value: 1000000 }],
+  plans: [{ isin: microsoft, amount: 1000, frequency: "MONTHLY" }]
+};
+const proposal = calculate(concentrated, defaultStrategy);
+assert.equal(proposal.total, 6200000);
+assert.equal(proposal.invested, 200000);
+assert.equal(amountFor(proposal, alphabet), 0);
+assert.equal(amountFor(proposal, microsoft), 0);
+assert.equal(proposal.rows.find(row => row.isin === microsoft).currentRate, 1000);
+assert.equal(proposal.rows.find(row => row.isin === etf).gap, 3200000);
+assert.equal(project(concentrated, defaultStrategy).at(-1).value, 8600000);
+const constrained = { ...snapshot, limits: Object.fromEntries(targets.map(({ isin }) => [isin, { min: 100, max: 250 }])) };
+assert.equal(calculate(constrained, defaultStrategy).remainder, 198000);
+assert.equal(calculate(constrained, { ...defaultStrategy, budget: 99 }).invested, 0);
+const rounding = calculate(snapshot, { ...defaultStrategy, budget: 200001 });
+assert.equal(rounding.invested, 200001);
+assert.equal(rounding.rows.reduce((total, row) => total + row.newRate, 0), 200001);
+const minimumTrap = {
+  ...snapshot, limits: Object.fromEntries(targets.map(({ isin }) => [isin, { min: 0, max: 0 }]))
+};
+minimumTrap.limits[etf] = { min: 900, max: 950 };
+minimumTrap.limits[alphabet] = { min: 600, max: 750 };
+minimumTrap.limits[amazon] = { min: 200, max: 400 };
+const exact = calculate(minimumTrap, { ...defaultStrategy, budget: 1000 });
+assert.equal(exact.invested, 1000);
+assert.equal(amountFor(exact, etf), 0);
+assert.throws(() => calculate({ ...snapshot, portfolio: "Scalable II" }, defaultStrategy));
+assert.throws(() => calculate(snapshot, { ...defaultStrategy, weights: { ...defaultStrategy.weights, [etf]: 0 } }));
+
+let calls = 0;
+const read = (command, ...args) => {
+  calls++;
+  assert.deepEqual(args.slice(-3), ["--portfolio-id", "one", "--json"]);
+  const envelope = { portfolio_id: "one" };
+  if (command === "holdings") return { ...envelope, items: [{ isin: alphabet, valuation: "50000", valuation_currency: "EUR", quantity: "10" }], crypto_items: [] };
+  if (command === "overview") return { ...envelope, valuation: { crypto: "2000" } };
+  assert.equal(command, "savings-plans");
+  if (args[0] !== "config") return { ...envelope, items: [{ kind: "security", isin: alphabet, amount: "300", frequency: "MONTHLY" }] };
+  return { ...envelope, result: { security: { isin: args[2] }, frequencies: ["MONTHLY"], amount_limits: { min: "1", max: "5000" } } };
+};
+const imported = collect("one", read);
+assert.equal(calls, 11);
+assert.equal(imported.positions[0].value, 5000000);
+assert.equal(imported.plans[0].amount, 30000);
+assert.equal(imported.limits[etf].max, 500000);
+assert.equal(calculate(imported, defaultStrategy).total, 5200000);
+assert.throws(() => collect("two", () => ({ portfolio_id: "one" })), /Portfolio-ID/);
+
+console.log("Dynamic portfolio tests passed.");

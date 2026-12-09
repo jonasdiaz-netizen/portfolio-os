@@ -1,8 +1,10 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v38-wealth-mobile`;
+const CACHE = `${CACHE_PREFIX}v39-dynamic-portfolio`;
 const ASSETS = [
   "./index.html",
-  "./styles.css?v=30",
+  "./styles.css?v=31",
+  "./dynamic-portfolio.js?v=1",
+  "./dynamic-portfolio-ui.js?v=1",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",

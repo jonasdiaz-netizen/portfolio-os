@@ -415,3 +415,19 @@ tr.asset-row td:first-child b::after, b.asset-row::after { content: " ›"; padd
   .overview-stat strong { font-size: 1rem; }
   .contribution-row { grid-template-columns: minmax(90px, 1fr) minmax(18px, .5fr) 85px; gap: 8px; }
 }
+
+#dynamicportfolio .card { margin-bottom: 12px; }
+.dynamic-controls, .dynamic-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dynamic-position { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 115px) minmax(0, 1.4fr); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.dynamic-position label { margin: 0; }
+.dynamic-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.dynamic-values dt { color: var(--muted); font-size: .75rem; }
+.dynamic-values dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
+.dynamic-allocation-row { margin: 12px 0; }
+.dynamic-allocation-row progress { display: block; width: 100%; accent-color: var(--accent); }
+.dynamic-review { margin-top: 14px; }
+@media (max-width: 700px) {
+  .dynamic-controls { grid-template-columns: minmax(0, 1fr); }
+  .dynamic-position { grid-template-columns: minmax(0, 1fr) minmax(80px, 100px); }
+  .dynamic-values { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

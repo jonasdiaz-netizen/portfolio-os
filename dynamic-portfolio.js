@@ -1,0 +1,136 @@
+(function () {
+  "use strict";
+
+  const targets = [
+    ["IE00BGHQ0G80", "Xtrackers MSCI AC World", 5000],
+    ["US02079K3059", "Alphabet A", 1500],
+    ["US0231351067", "Amazon", 1000],
+    ["US0846707026", "Berkshire Hathaway B", 1000],
+    ["CA11271J1075", "Brookfield Corporation", 1000],
+    ["DE0008430026", "Munich Re", 200],
+    ["IT0000072618", "Intesa Sanpaolo", 200],
+    ["NL0011683594", "VanEck Morningstar Dividend Leaders", 100]
+  ].map(([isin, name, weight]) => ({ isin, name, weight }));
+  const defaultStrategy = { budget: 200000, weights: Object.fromEntries(targets.map(({ isin, weight }) => [isin, weight])) };
+  const maxMoney = 100000000000;
+  const isMoney = value => Number.isSafeInteger(value) && value >= 0 && value <= maxMoney;
+  const sum = numbers => numbers.reduce((a, b) => a + b, 0);
+  const validIsin = value => typeof value === "string" && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(value);
+
+  function validateStrategy({ budget, weights }) {
+    if (!isMoney(budget) || !weights || targets.some(({ isin }) => !Number.isInteger(weights[isin]) || weights[isin] < 0 || weights[isin] > 10000)
+        || sum(targets.map(({ isin }) => weights[isin])) !== 10000) {
+      throw new Error("Budget in Euro angeben und Zielgewichte auf genau 100,00 % setzen.");
+    }
+  }
+
+  function validateSnapshot(snapshot) {
+    if (!snapshot || snapshot.version !== 1 || snapshot.portfolio !== "Scalable I"
+        || !["demo", "scalable-cli"].includes(snapshot.source) || !Number.isFinite(Date.parse(snapshot.syncedAt))
+        || !Array.isArray(snapshot.positions) || !Array.isArray(snapshot.plans) || !snapshot.limits
+        || !isMoney(snapshot.otherValue ?? 0)) throw new Error("Ungültiger Snapshot für Scalable I.");
+    for (const [rows, field] of [[snapshot.positions, "value"], [snapshot.plans, "amount"]]) {
+      const isins = new Set();
+      for (const row of rows) {
+        if (!row || !validIsin(row.isin) || isins.has(row.isin) || !isMoney(row[field])) {
+          throw new Error("Snapshot enthält eine ungültige oder doppelte Position bzw. Rate.");
+        }
+        isins.add(row.isin);
+      }
+    }
+    for (const { isin } of targets) {
+      const limit = snapshot.limits[isin];
+      if (!limit || !isMoney(limit.min) || !isMoney(limit.max) || limit.min > limit.max) {
+        throw new Error("Brokerlimits fehlen oder sind ungültig für " + isin + ".");
+      }
+    }
+    return snapshot;
+  }
+
+  // Solve the proportional allocation with lower and upper bounds for one set of active plans.
+  function boundedAllocation(active, spend) {
+    let high = Math.max(...active.map(row => row.max / row.gap));
+    let low = 0;
+    const clamp = (row, scale) => Math.min(row.max, Math.max(row.min, row.gap * scale));
+    for (let iteration = 0; iteration < 80; iteration++) {
+      const scale = (high + low) / 2;
+      if (sum(active.map(row => clamp(row, scale))) <= spend) low = scale;
+      else high = scale;
+    }
+    const entries = active.map(row => {
+      const exact = clamp(row, low);
+      return { row, cents: Math.floor(exact), fraction: exact % 1 };
+    });
+    let remainder = spend - sum(entries.map(entry => entry.cents));
+    entries.sort((a, b) => b.fraction - a.fraction || a.row.isin.localeCompare(b.row.isin));
+    for (const entry of entries) {
+      if (remainder > 0 && entry.cents < entry.row.max) {
+        entry.cents++;
+        remainder--;
+      }
+    }
+    return new Map(entries.map(({ row, cents }) => [row.isin, cents]));
+  }
+
+  function allocate(rows, budget) {
+    const eligible = rows.filter(row => row.gap > 0 && row.max > 0);
+    const totalGap = sum(eligible.map(row => row.gap));
+    let best = { spend: 0, error: Infinity, amounts: new Map() };
+    // A plan may be zero or at least its minimum. There are at most eight target plans.
+    for (let mask = 1; mask < 2 ** eligible.length; mask++) {
+      const active = eligible.filter((_, index) => mask & (1 << index));
+      const spend = Math.min(budget, sum(active.map(row => row.max)));
+      if (spend < best.spend || spend < sum(active.map(row => row.min))) continue;
+      const amounts = boundedAllocation(active, spend);
+      const error = sum(eligible.map(row => ((amounts.get(row.isin) || 0) - spend * row.gap / totalGap) ** 2));
+      if (spend > best.spend || error < best.error) best = { spend, error, amounts };
+    }
+    return best.amounts;
+  }
+
+  function calculate(snapshot, strategy) {
+    validateSnapshot(snapshot);
+    validateStrategy(strategy);
+    const { budget, weights } = strategy;
+    const holdings = new Map(snapshot.positions.map(row => [row.isin, row]));
+    const plans = new Map(snapshot.plans.map(row => [row.isin, row]));
+    const total = sum(snapshot.positions.map(row => row.value)) + (snapshot.otherValue ?? 0);
+    const rows = targets.map(({ isin, name }) => {
+      const value = holdings.get(isin)?.value ?? 0;
+      const weight = weights[isin];
+      const { min, max } = snapshot.limits[isin];
+      return { isin, name, weight, value, min, max, gap: Math.max(0, (total + budget) * (weight / 10000) - value) };
+    });
+    const amounts = allocate(rows, budget);
+    for (const isin of new Set([...holdings.keys(), ...plans.keys()])) {
+      if (Object.hasOwn(defaultStrategy.weights, isin)) continue;
+      rows.push({ isin, name: holdings.get(isin)?.name || plans.get(isin)?.name || isin, weight: 0, value: holdings.get(isin)?.value ?? 0, gap: 0 });
+    }
+    const invested = sum([...amounts.values()]);
+    return {
+      total, budget, invested, remainder: budget - invested,
+      rows: rows.map(row => ({
+        ...row,
+        currentWeight: total ? row.value / total * 10000 : 0,
+        currentRate: plans.get(row.isin)?.amount ?? 0,
+        frequency: plans.get(row.isin)?.frequency,
+        newRate: amounts.get(row.isin) ?? 0
+      }))
+    };
+  }
+
+  function project(snapshot, strategy) {
+    const totals = [];
+    let state = snapshot;
+    for (let month = 1; month <= 12; month++) {
+      const proposal = calculate(state, strategy);
+      state = { ...state, positions: proposal.rows.map(({ isin, name, value, newRate }) => ({ isin, name, value: value + newRate })) };
+      if ([1, 3, 6, 12].includes(month)) totals.push({ month, value: proposal.total + proposal.invested });
+    }
+    return totals;
+  }
+
+  const engine = { targets, defaultStrategy, validateSnapshot, validateStrategy, calculate, project };
+  if (typeof module !== "undefined" && module.exports) module.exports = engine;
+  else window.DynamicPortfolio = engine;
+})();
