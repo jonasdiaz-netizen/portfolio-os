@@ -2,7 +2,7 @@
   "use strict";
 
   const targets = [
-    ["IE00BGHQ0G80", "Xtrackers MSCI AC World", 5000],
+    ["LU2903252349", "Scalable MSCI AC World Xtrackers (Acc)", 5000],
     ["US02079K3059", "Alphabet A", 1500],
     ["US0231351067", "Amazon", 1000],
     ["US0846707026", "Berkshire Hathaway B", 1000],
@@ -18,10 +18,15 @@
   const validIsin = value => typeof value === "string" && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(value);
 
   function migrateStrategy(strategy) {
-    const weights = strategy?.weights;
-    if (!weights || !Object.hasOwn(weights, "CA11271J1075") || Object.hasOwn(weights, "BMG162371022")) return strategy;
-    const { CA11271J1075: brookfieldWeight, ...otherWeights } = weights;
-    return { ...strategy, weights: { ...otherWeights, BMG162371022: brookfieldWeight } };
+    if (!strategy?.weights) return strategy;
+    const {
+      CA11271J1075: previousBrookfield,
+      IE00BGHQ0G80: previousWorldEtf,
+      ...weights
+    } = strategy.weights;
+    if (previousBrookfield !== undefined) weights.BMG162371022 ??= previousBrookfield;
+    if (previousWorldEtf !== undefined) weights.LU2903252349 ??= previousWorldEtf;
+    return { ...strategy, weights };
   }
 
   function validateStrategy({ budget, weights }) {

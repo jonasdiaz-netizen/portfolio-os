@@ -73,6 +73,18 @@ const previousStrategy = { budget: 123456, weights: {
   ...previousWeights, CA11271J1075: previousBrookfieldWeight + 100, [etf]: previousWeights[etf] - 100
 } };
 const migrated = migrateStrategy(previousStrategy);
+assert.equal(etf, "LU2903252349");
+const { LU2903252349: previousEtfWeight, ...olderWeights } = previousStrategy.weights;
+const migratedBoth = migrateStrategy({ ...previousStrategy, weights: {
+  ...olderWeights, IE00BGHQ0G80: previousEtfWeight
+} });
+assert.deepEqual(migratedBoth, migrated);
+assert.equal(calculate({
+  ...snapshot,
+  positions: [{ isin: etf, value: 1234810 }],
+  plans: [{ isin: etf, amount: 75000, frequency: "MONTHLY" }]
+}, defaultStrategy).rows.find(row => row.isin === etf).currentRate, 75000);
+
 assert.equal(migrated.weights[brookfield], 1100);
 assert.equal(migrated.budget, 123456);
 assert.equal(calculate(imported, migrated).rows.find(row => row.isin === brookfield).weight, 1100);
