@@ -46,7 +46,7 @@ assert.throws(() => calculate({ ...snapshot, portfolio: "Scalable II" }, default
 assert.throws(() => calculate(snapshot, { ...defaultStrategy, weights: { ...defaultStrategy.weights, [etf]: 0 } }));
 
 let calls = 0;
-const read = (command, ...args) => {
+const payload = (command, ...args) => {
   calls++;
   assert.deepEqual(args.slice(-3), ["--portfolio-id", "one", "--json"]);
   const envelope = { portfolio_id: "one" };
@@ -56,12 +56,15 @@ const read = (command, ...args) => {
   if (args[0] !== "config") return { ...envelope, items: [{ kind: "security", isin: alphabet, amount: "300", frequency: "MONTHLY" }] };
   return { ...envelope, result: { security: { isin: args[2] }, frequencies: ["MONTHLY"], amount_limits: { min: "1", max: "5000" } } };
 };
+const read = (...args) => ({ ok: true, command: "broker." + args[0], data: payload(...args) });
 const imported = collect("one", read);
 assert.equal(calls, 11);
 assert.equal(imported.positions[0].value, 5000000);
 assert.equal(imported.plans[0].amount, 30000);
 assert.equal(imported.limits[etf].max, 500000);
 assert.equal(calculate(imported, defaultStrategy).total, 5200000);
-assert.throws(() => collect("two", () => ({ portfolio_id: "one" })), /Portfolio-ID/);
+assert.throws(() => collect("two", () => ({ ok: true, data: { portfolio_id: "one" } })), /Portfolio-ID/);
+
+assert.throws(() => collect("one", () => ({ ok: false })), /keine erfolgreiche JSON-Antwort/);
 
 console.log("Dynamic portfolio tests passed.");

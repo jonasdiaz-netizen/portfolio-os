@@ -15,7 +15,9 @@ function cents(raw) {
 
 function collect(portfolioId, read, now = new Date()) {
   const broker = (...args) => {
-    const response = read(...args, "--portfolio-id", portfolioId, "--json");
+    const output = read(...args, "--portfolio-id", portfolioId, "--json");
+    if (output?.ok !== true || !output.data) throw new Error("Scalable CLI hat keine erfolgreiche JSON-Antwort geliefert.");
+    const response = output.data;
     if (response.portfolio_id !== portfolioId) throw new Error("Unerwartete Scalable-Portfolio-ID.");
     return response.result ?? response;
   };
