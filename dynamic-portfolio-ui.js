@@ -91,6 +91,7 @@
   function readStrategy() {
     const amount = input => input.value && input.validity.valid ? Math.round(input.valueAsNumber * 100) : NaN;
     const next = {
+      allocationVersion: engine.defaultStrategy.allocationVersion,
       budget: amount(byId("dpBudget")),
       weights: Object.fromEntries([...fields].map(([isin, input]) => [isin, amount(input)]))
     };

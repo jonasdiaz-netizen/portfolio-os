@@ -1,10 +1,10 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v42-existing-world-etf`;
+const CACHE = `${CACHE_PREFIX}v43-world-etf-allocation`;
 const ASSETS = [
   "./index.html",
   "./styles.css?v=31",
-  "./dynamic-portfolio.js?v=3",
-  "./dynamic-portfolio-ui.js?v=3",
+  "./dynamic-portfolio.js?v=4",
+  "./dynamic-portfolio-ui.js?v=4",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
