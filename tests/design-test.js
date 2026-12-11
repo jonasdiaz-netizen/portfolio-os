@@ -153,7 +153,7 @@ async function testOfflineShell() {
   listeners.activate(lifecycle); await completion;
   assert.ok(stores.has("unrelated-app-cache"));
   assert.ok(!stores.has("portfolio-os-shell-old"));
-  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=1", "dynamic-portfolio-ui.js?v=1"].map(asset => [origin + asset, "cors"])]) {
+  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=1", "dynamic-portfolio-ui.js?v=2"].map(asset => [origin + asset, "cors"])]) {
     let response;
     listeners.fetch({ request: { url, mode, method: "GET" }, respondWith(promise) { response = promise; } });
     assert.ok((await response)?.length > 0, `offline response: ${url}`);

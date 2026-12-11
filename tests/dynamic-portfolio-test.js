@@ -67,4 +67,17 @@ assert.throws(() => collect("two", () => ({ ok: true, data: { portfolio_id: "one
 
 assert.throws(() => collect("one", () => ({ ok: false })), /keine erfolgreiche JSON-Antwort/);
 
+const brookfield = "CA11271J1075";
+const limited = collect("one", (...args) => args[3] === brookfield
+  ? { ok: false, error: { code: "savings_plan_config_unavailable" } }
+  : read(...args));
+assert.deepEqual(limited.limits[brookfield], { min: 0, max: 0, unavailable: true });
+const redistributed = calculate(limited, defaultStrategy);
+assert.equal(amountFor(redistributed, brookfield), 0);
+assert.equal(redistributed.rows.find(row => row.isin === brookfield).weight, 1000);
+assert.equal(redistributed.invested, 200000);
+assert.throws(() => collect("one", (...args) => args[3] === brookfield
+  ? { ok: false, error: { code: "authentication_required" } }
+  : read(...args)), /keine erfolgreiche JSON-Antwort/);
+
 console.log("Dynamic portfolio tests passed.");

@@ -159,10 +159,14 @@
         element("span", "Monat " + month, row);
         element("strong", money(value), row);
       }
+      const unavailable = result.rows.filter(row => snapshot.limits[row.isin]?.unavailable === true);
+      const hasExistingUnavailablePlan = unavailable.some(row => row.currentRate > 0);
       byId("dpStatus").textContent = "Vorschlag " + money(result.invested) + " / Monat · frei " + money(result.remainder)
+        + (unavailable.length ? " · Sparplankonfiguration nicht verfügbar für " + unavailable.map(row => row.name).join(", ") + "." : "")
+        + (hasExistingUnavailablePlan ? " · Bestehende Rate zuerst bei Scalable prüfen. Freigabevorschau pausiert." : "")
         + (snapshot.unmanagedPlans?.length ? " · Separate Krypto-Sparpläne vor Umsetzung im Broker prüfen." : "");
       proposal = result;
-      byId("dpReview").disabled = false;
+      byId("dpReview").disabled = hasExistingUnavailablePlan;
     } catch (error) {
       byId("dpStatus").textContent = error.message;
     }
