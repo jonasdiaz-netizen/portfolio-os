@@ -4,7 +4,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { targets, defaultStrategy, calculate, project } = require("../dynamic-portfolio");
+const { targets, defaultStrategy, migrateStrategy, calculate, project } = require("../dynamic-portfolio");
 
 function cents(raw) {
   if (!["string", "number"].includes(typeof raw) || !/^\d+(?:\.\d+)?$/.test(String(raw))) {
@@ -54,7 +54,7 @@ function main() {
   const portfolioId = process.env.SCALABLE_I_PORTFOLIO_ID;
   if (!portfolioId) throw new Error("SCALABLE_I_PORTFOLIO_ID muss explizit auf die geprüfte ID von Scalable I gesetzt werden.");
   const output = path.resolve(process.argv[2] || path.join(os.homedir(), ".portfolio-os", "scalable-i-preview.json"));
-  const strategy = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], "utf8")) : defaultStrategy;
+  const strategy = process.argv[3] ? migrateStrategy(JSON.parse(fs.readFileSync(process.argv[3], "utf8"))) : defaultStrategy;
   const snapshot = collect(portfolioId, (...args) => {
     const run = spawnSync("sc", ["broker", ...args], {
       encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 45000

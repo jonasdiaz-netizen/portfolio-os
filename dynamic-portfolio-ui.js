@@ -61,7 +61,7 @@
     renderHistory();
   }
 
-  let strategy = readLocal(localKey, engine.defaultStrategy);
+  let strategy = engine.migrateStrategy(readLocal(localKey, engine.defaultStrategy));
   try { engine.validateStrategy(strategy); }
   catch { strategy = engine.defaultStrategy; }
   byId("dpBudget").value = strategy.budget / 100;

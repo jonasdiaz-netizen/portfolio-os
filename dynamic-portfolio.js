@@ -6,7 +6,7 @@
     ["US02079K3059", "Alphabet A", 1500],
     ["US0231351067", "Amazon", 1000],
     ["US0846707026", "Berkshire Hathaway B", 1000],
-    ["CA11271J1075", "Brookfield Corporation", 1000],
+    ["BMG162371022", "Brookfield Corporation Ltd. A", 1000],
     ["DE0008430026", "Munich Re", 200],
     ["IT0000072618", "Intesa Sanpaolo", 200],
     ["NL0011683594", "VanEck Morningstar Dividend Leaders", 100]
@@ -16,6 +16,13 @@
   const isMoney = value => Number.isSafeInteger(value) && value >= 0 && value <= maxMoney;
   const sum = numbers => numbers.reduce((a, b) => a + b, 0);
   const validIsin = value => typeof value === "string" && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(value);
+
+  function migrateStrategy(strategy) {
+    const weights = strategy?.weights;
+    if (!weights || !Object.hasOwn(weights, "CA11271J1075") || Object.hasOwn(weights, "BMG162371022")) return strategy;
+    const { CA11271J1075: brookfieldWeight, ...otherWeights } = weights;
+    return { ...strategy, weights: { ...otherWeights, BMG162371022: brookfieldWeight } };
+  }
 
   function validateStrategy({ budget, weights }) {
     if (!isMoney(budget) || !weights || targets.some(({ isin }) => !Number.isInteger(weights[isin]) || weights[isin] < 0 || weights[isin] > 10000)
@@ -130,7 +137,7 @@
     return totals;
   }
 
-  const engine = { targets, defaultStrategy, validateSnapshot, validateStrategy, calculate, project };
+  const engine = { targets, defaultStrategy, migrateStrategy, validateSnapshot, validateStrategy, calculate, project };
   if (typeof module !== "undefined" && module.exports) module.exports = engine;
   else window.DynamicPortfolio = engine;
 })();

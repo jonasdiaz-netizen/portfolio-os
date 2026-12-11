@@ -1,10 +1,10 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v40-scalable-unavailable`;
+const CACHE = `${CACHE_PREFIX}v41-brookfield-isin`;
 const ASSETS = [
   "./index.html",
   "./styles.css?v=31",
-  "./dynamic-portfolio.js?v=1",
-  "./dynamic-portfolio-ui.js?v=2",
+  "./dynamic-portfolio.js?v=2",
+  "./dynamic-portfolio-ui.js?v=3",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",

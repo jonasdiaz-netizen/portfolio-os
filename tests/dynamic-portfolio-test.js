@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { targets, defaultStrategy, calculate, project } = require("../dynamic-portfolio");
+const { targets, defaultStrategy, migrateStrategy, calculate, project } = require("../dynamic-portfolio");
 const { collect } = require("../scripts/scalable-preview.cjs");
 const [etf, alphabet, amazon] = targets.map(row => row.isin);
 const microsoft = "US5949181045";
@@ -67,7 +67,15 @@ assert.throws(() => collect("two", () => ({ ok: true, data: { portfolio_id: "one
 
 assert.throws(() => collect("one", () => ({ ok: false })), /keine erfolgreiche JSON-Antwort/);
 
-const brookfield = "CA11271J1075";
+const brookfield = "BMG162371022";
+const { BMG162371022: previousBrookfieldWeight, ...previousWeights } = defaultStrategy.weights;
+const previousStrategy = { budget: 123456, weights: {
+  ...previousWeights, CA11271J1075: previousBrookfieldWeight + 100, [etf]: previousWeights[etf] - 100
+} };
+const migrated = migrateStrategy(previousStrategy);
+assert.equal(migrated.weights[brookfield], 1100);
+assert.equal(migrated.budget, 123456);
+assert.equal(calculate(imported, migrated).rows.find(row => row.isin === brookfield).weight, 1100);
 const limited = collect("one", (...args) => args[3] === brookfield
   ? { ok: false, error: { code: "savings_plan_config_unavailable" } }
   : read(...args));
