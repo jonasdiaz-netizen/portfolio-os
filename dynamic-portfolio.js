@@ -2,16 +2,16 @@
   "use strict";
 
   const targets = [
-    ["LU2903252349", "Scalable MSCI AC World Xtrackers (Acc)", 6000],
+    ["LU2903252349", "Scalable MSCI AC World Xtrackers (Acc)", 5500],
     ["US02079K3059", "Alphabet A", 1500],
     ["US0231351067", "Amazon", 1000],
     ["US0846707026", "Berkshire Hathaway B", 1000],
-    ["BMG162371022", "Brookfield Corporation Ltd. A", 0],
-    ["DE0008430026", "Munich Re", 200],
-    ["IT0000072618", "Intesa Sanpaolo", 200],
+    ["ES0113211835", "BBVA", 300],
+    ["DE0008430026", "Munich Re", 300],
+    ["IT0000072618", "Intesa Sanpaolo", 300],
     ["NL0011683594", "VanEck Morningstar Dividend Leaders", 100]
   ].map(([isin, name, weight]) => ({ isin, name, weight }));
-  const defaultStrategy = { allocationVersion: 1, budget: 200000, weights: Object.fromEntries(targets.map(({ isin, weight }) => [isin, weight])) };
+  const defaultStrategy = { allocationVersion: 2, budget: 200000, weights: Object.fromEntries(targets.map(({ isin, weight }) => [isin, weight])) };
   const maxMoney = 100000000000;
   const isMoney = value => Number.isSafeInteger(value) && value >= 0 && value <= maxMoney;
   const sum = numbers => numbers.reduce((a, b) => a + b, 0);
@@ -31,6 +31,16 @@
       weights.LU2903252349 += weights.BMG162371022;
       weights.BMG162371022 = 0;
     }
+    if (weights.ES0113211835 === undefined) {
+      const old = { ...defaultStrategy.weights, LU2903252349: 6000, DE0008430026: 200, IT0000072618: 200 };
+      delete old.ES0113211835;
+      if (!weights.BMG162371022 && Object.keys(old).every(key => weights[key] === old[key])) {
+        Object.assign(weights, defaultStrategy.weights);
+      } else {
+        weights.ES0113211835 = 0;
+      }
+    }
+    if (weights.BMG162371022 === 0) delete weights.BMG162371022;
     return { ...strategy, allocationVersion: defaultStrategy.allocationVersion, weights };
   }
 
@@ -149,7 +159,7 @@
 
   const trackingNames = [
     "Xtrackers MSCI AC World Acc", "Alphabet A", "Amazon", "Berkshire Hathaway B",
-    "Brookfield A", "Munich RE", "Intessa Sanp.", "VanEck Morningstar Developed Markets Dividend Leaders Dist"
+    "BBVA", "Munich RE", "Intessa Sanp.", "VanEck Morningstar Developed Markets Dividend Leaders Dist"
   ];
   const normalizeName = value => String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 

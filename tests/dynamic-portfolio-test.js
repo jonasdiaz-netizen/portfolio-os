@@ -12,7 +12,7 @@ const snapshot = {
 };
 const baseline = calculate(snapshot, defaultStrategy);
 assert.equal(baseline.invested, 200000);
-assert.equal(amountFor(baseline, etf), 120000);
+assert.equal(amountFor(baseline, etf), 110000);
 assert.equal(amountFor(baseline, alphabet), 30000);
 const concentrated = {
   ...snapshot, otherValue: 200000,
@@ -25,10 +25,10 @@ assert.equal(proposal.invested, 200000);
 assert.equal(amountFor(proposal, alphabet), 0);
 assert.equal(amountFor(proposal, microsoft), 0);
 assert.equal(proposal.rows.find(row => row.isin === microsoft).currentRate, 1000);
-assert.equal(proposal.rows.find(row => row.isin === etf).gap, 3840000);
+assert.equal(Math.round(proposal.rows.find(row => row.isin === etf).gap), 3520000);
 assert.equal(project(concentrated, defaultStrategy).at(-1).value, 8600000);
 const constrained = { ...snapshot, limits: Object.fromEntries(targets.map(({ isin }) => [isin, { min: 100, max: 250 }])) };
-assert.equal(calculate(constrained, defaultStrategy).remainder, 198250);
+assert.equal(calculate(constrained, defaultStrategy).remainder, 198000);
 assert.equal(calculate(constrained, { ...defaultStrategy, budget: 99 }).invested, 0);
 const rounding = calculate(snapshot, { ...defaultStrategy, budget: 200001 });
 assert.equal(rounding.invested, 200001);
@@ -68,9 +68,12 @@ assert.throws(() => collect("two", () => ({ ok: true, data: { portfolio_id: "one
 assert.throws(() => collect("one", () => ({ ok: false })), /keine erfolgreiche JSON-Antwort/);
 
 const brookfield = "BMG162371022";
-const { BMG162371022: previousBrookfieldWeight, ...previousWeights } = defaultStrategy.weights;
+const { ES0113211835: bbvaWeight, ...previousWeights } = defaultStrategy.weights;
+assert.equal(bbvaWeight, 300);
+Object.assign(previousWeights, { LU2903252349: 6000, DE0008430026: 200, IT0000072618: 200 });
+assert.deepEqual(migrateStrategy({ allocationVersion: 1, weights: { ...previousWeights, [brookfield]: 0 } }).weights, defaultStrategy.weights);
 const previousStrategy = { budget: 123456, weights: {
-  ...previousWeights, CA11271J1075: previousBrookfieldWeight + 1100, [etf]: previousWeights[etf] - 1100
+  ...previousWeights, CA11271J1075: 1100, [etf]: previousWeights[etf] - 1100
 } };
 const migrated = migrateStrategy(previousStrategy);
 assert.equal(etf, "LU2903252349");
@@ -85,21 +88,21 @@ assert.equal(calculate({
   plans: [{ isin: etf, amount: 75000, frequency: "MONTHLY" }]
 }, defaultStrategy).rows.find(row => row.isin === etf).currentRate, 75000);
 
-assert.equal(migrated.weights[brookfield], 0);
+assert.deepEqual(migrated.weights, defaultStrategy.weights);
 assert.equal(migrated.budget, 123456);
-assert.equal(migrated.weights[etf], 6000);
-const reenabled = { ...migrated, weights: { ...migrated.weights, [etf]: 5000, [brookfield]: 1000 } };
-assert.deepEqual(migrateStrategy(reenabled), reenabled);
-assert.equal(calculate(imported, migrated).rows.find(row => row.isin === brookfield).weight, 0);
-const limited = collect("one", (...args) => args[3] === brookfield
+const held = calculate({ ...imported, positions: [...imported.positions, {isin: brookfield, value: 10000}] }, migrated);
+assert.equal(held.total, 5210000);
+assert.equal(amountFor(held, brookfield), 0);
+const bbva = "ES0113211835";
+const limited = collect("one", (...args) => args[3] === bbva
   ? { ok: false, error: { code: "savings_plan_config_unavailable" } }
   : read(...args));
-assert.deepEqual(limited.limits[brookfield], { min: 0, max: 0, unavailable: true });
+assert.deepEqual(limited.limits[bbva], { min: 0, max: 0, unavailable: true });
 const redistributed = calculate(limited, defaultStrategy);
-assert.equal(amountFor(redistributed, brookfield), 0);
-assert.equal(redistributed.rows.find(row => row.isin === brookfield).weight, 0);
+assert.equal(amountFor(redistributed, bbva), 0);
+assert.equal(redistributed.rows.find(row => row.isin === bbva).weight, 300);
 assert.equal(redistributed.invested, 200000);
-assert.throws(() => collect("one", (...args) => args[3] === brookfield
+assert.throws(() => collect("one", (...args) => args[3] === bbva
   ? { ok: false, error: { code: "authentication_required" } }
   : read(...args)), /keine erfolgreiche JSON-Antwort/);
 
