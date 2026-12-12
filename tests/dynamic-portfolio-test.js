@@ -103,4 +103,21 @@ assert.throws(() => collect("one", (...args) => args[3] === brookfield
   ? { ok: false, error: { code: "authentication_required" } }
   : read(...args)), /keine erfolgreiche JSON-Antwort/);
 
+const { trackingPositions, calculateTracking, trackingProposal } = require("../dynamic-portfolio");
+const tracked = trackingPositions([
+  { source: "sheet", broker: "Scalable", name: "Xtrackers MSCI AC World Acc", value: 8303.71, monthly: 504.50 },
+  { source: "sheet", broker: "Scalable", name: "Other", value: 1200, monthly: 100 },
+  { source: "sheet", broker: "Scalable II", name: "Amazon", value: 500, monthly: 400 },
+  { source: "sheet", source_sheet: "Scalable II", broker: "Scalable", name: "Amazon", value: 500, monthly: 400 },
+  { source: "manual", broker: "Scalable", name: "Amazon", value: 700, monthly: 400 }
+]);
+const tracking = calculateTracking(tracked, defaultStrategy);
+assert.equal(tracking.total, 950371);
+assert.equal(tracking.invested, 200000);
+assert.equal(tracking.rows.find(row => row.isin === etf).currentRate, 50450);
+assert.equal(tracking.rows.find(row => row.isin === amazon).currentRate, 0);
+assert.equal(tracking.rows.find(row => row.name === "Other").currentRate, 10000);
+const sheetOutput = { budget: tracking.budget, total: tracking.total, targets: tracking.rows.slice(0, targets.length) };
+assert.equal(trackingProposal(sheetOutput).invested, tracking.invested);
+assert.throws(() => trackingProposal({ ...sheetOutput, budget: 1 }), /Summen/);
 console.log("Dynamic portfolio tests passed.");

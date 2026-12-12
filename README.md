@@ -90,3 +90,20 @@ offiziellen CLI-Workflow. Sie überträgt Sparplanänderungen nicht an den Broke
 ```bash
 node tests/dynamic-portfolio-test.js
 ```
+
+### TrackingV2 in Dynamic Portfolio
+
+Dynamic Portfolio uses cached Scalable I rows on open and refreshes after the
+existing private Google Sheets sync. The app maps target ISINs to the saved
+TrackingV2 position names when the sync does not include ISINs. It displays the
+calculated proposal as a preview pending broker validation.
+
+To show the exact proposal, target weights and budget from the **Sparplan
+Scalable I** worksheet, add
+`scripts/tracking-v2-dynamic-portfolio.gs` to the existing TrackingV2 Apps
+Script project. After its existing authentication and spreadsheet selection,
+add `dynamic_portfolio: readDynamicPortfolioForSync(spreadsheet)` to its
+successful JSON/JSONP response, using the existing variable for the spreadsheet.
+Publish a new version of the existing deployment and sync the app. In this mode
+the sheet owns the budget and target-weight inputs. Older deployments continue
+to provide the position and current-rate data used in the app preview.

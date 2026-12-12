@@ -147,7 +147,86 @@
     return totals;
   }
 
-  const engine = { targets, defaultStrategy, migrateStrategy, validateSnapshot, validateStrategy, calculate, project };
+  const trackingNames = [
+    "Xtrackers MSCI AC World Acc", "Alphabet A", "Amazon", "Berkshire Hathaway B",
+    "Brookfield A", "Munich RE", "Intessa Sanp.", "VanEck Morningstar Developed Markets Dividend Leaders Dist"
+  ];
+  const normalizeName = value => String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+  function trackingPositions(positions) {
+    const cents = value => {
+      if (value === undefined || value === null || value === "") return 0;
+      const result = Math.round(Number(value) * 100);
+      if (!isMoney(result)) throw new Error("TrackingV2 enthält einen ungültigen Depotwert oder Sparplanbetrag.");
+      return result;
+    };
+    return positions.filter(position => {
+      const tabs = ["scalable", "scalable i"];
+      const source = normalizeName(position.source_sheet);
+      const broker = normalizeName(position.broker);
+      return position.source === "sheet" && ![source, broker].includes("scalable ii")
+        && (source ? tabs.includes(source) : tabs.includes(broker))
+        && normalizeName(position.name) && normalizeName(position.name) !== "gesamt";
+    }).map(position => ({
+      name: String(position.name).trim(), isin: String(position.isin ?? "").trim().toUpperCase(),
+      value: cents(position.value), currentRate: cents(position.monthly)
+    }));
+  }
+
+  function calculateTracking(positions, strategy) {
+    validateStrategy(strategy);
+    const total = sum(positions.map(row => row.value));
+    const { budget, weights } = strategy;
+    const matched = new Set();
+    const rows = targets.map(({ isin, name }, index) => {
+      const aliases = [name, trackingNames[index]].map(normalizeName);
+      const matches = positions.filter(position => position.isin ? position.isin === isin : aliases.includes(normalizeName(position.name)));
+      for (const match of matches) matched.add(match);
+      const value = sum(matches.map(row => row.value));
+      const weight = weights[isin];
+      return {
+        isin, name, weight, value, currentRate: sum(matches.map(row => row.currentRate)),
+        gap: Math.max(0, (total + budget) * (weight / 10000) - value)
+      };
+    });
+    const totalGap = sum(rows.map(row => row.gap));
+    let cumulative = 0;
+    for (const row of rows) {
+      const before = Math.round(cumulative);
+      cumulative += totalGap ? Math.min(budget, budget * row.gap / totalGap) : 0;
+      row.newRate = Math.round(cumulative) - before;
+    }
+    const invested = sum(rows.map(row => row.newRate));
+    return {
+      total, budget, invested, remainder: budget - invested,
+      rows: [...rows, ...positions.filter(row => !matched.has(row)).map(row => ({ ...row, weight: 0, newRate: 0 }))]
+        .map(row => ({ ...row, currentWeight: total ? row.value / total * 10000 : 0 }))
+    };
+  }
+
+  function trackingProposal(payload) {
+    const { budget, total, targets: inputs } = payload ?? {};
+    if (!isMoney(total) || !Array.isArray(inputs) || inputs.length !== targets.length) {
+      throw new Error("Die Sparplanformeln aus TrackingV2 fehlen oder sind ungültig.");
+    }
+    const byIsin = new Map(inputs.map(row => [row?.isin, row]));
+    const weights = Object.fromEntries(targets.map(({ isin }) => [isin, byIsin.get(isin)?.weight]));
+    validateStrategy({ budget, weights });
+    const rows = targets.map(target => {
+      const row = byIsin.get(target.isin);
+      if (!row || ![row.value, row.currentRate, row.newRate].every(isMoney) || row.weight === 0 && row.newRate !== 0) {
+        throw new Error("Ungültige TrackingV2-Zeile für " + target.isin + ".");
+      }
+      return { ...target, ...row, currentWeight: total ? row.value / total * 10000 : 0 };
+    });
+    const invested = sum(rows.map(row => row.newRate));
+    if (invested > budget || sum(rows.map(row => row.value)) > total + targets.length) {
+      throw new Error("TrackingV2 liefert widersprüchliche Summen.");
+    }
+    return { total, budget, invested, remainder: budget - invested, rows };
+  }
+
+  const engine = { targets, defaultStrategy, migrateStrategy, validateSnapshot, validateStrategy, calculate, project, trackingPositions, calculateTracking, trackingProposal };
   if (typeof module !== "undefined" && module.exports) module.exports = engine;
   else window.DynamicPortfolio = engine;
 })();

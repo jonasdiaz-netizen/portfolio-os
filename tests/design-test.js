@@ -109,7 +109,7 @@ if (process.argv[2]) {
     "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload",
     "hasDirectDividendGrowth", "effectiveDividendGrowth", "growthTotals", "aggregate", "growthPositionRows",
     "dividendGrowthRows", "positionDividendGrowthCell", "renderGrowthDiagnostics",
-    "portfolioOverviewRow", "dataPositionRow", "createBackup", "syncFromSheet"
+    "portfolioOverviewRow", "dataPositionRow", "createBackup", "syncFromSheet", "resetAppData"
   ]);
   let compared = 0;
   for (const [name, value] of Object.entries(original.context)) {
@@ -153,7 +153,7 @@ async function testOfflineShell() {
   listeners.activate(lifecycle); await completion;
   assert.ok(stores.has("unrelated-app-cache"));
   assert.ok(!stores.has("portfolio-os-shell-old"));
-  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=4", "dynamic-portfolio-ui.js?v=4"].map(asset => [origin + asset, "cors"])]) {
+  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=5", "dynamic-portfolio-ui.js?v=5"].map(asset => [origin + asset, "cors"])]) {
     let response;
     listeners.fetch({ request: { url, mode, method: "GET" }, respondWith(promise) { response = promise; } });
     assert.ok((await response)?.length > 0, `offline response: ${url}`);

@@ -384,7 +384,7 @@ if (appsScript) {
 }
 check("service worker has scoped cache prefix", sw.includes('CACHE_PREFIX = "portfolio-os-shell-"'));
 check("sheet sync timeout allows slower Apps Script responses", html.includes("SYNC_TIMEOUT_MS = 180000") && html.includes("jsonp(syncUrl,SYNC_TIMEOUT_MS)"));
-check("service worker cache version bumped", sw.includes("v43-world-etf-allocation"));
+check("service worker cache version bumped", sw.includes("v44-tracking-v2-dynamic"));
 const stylesheetHref = html.match(/<link rel="stylesheet" href="([^"]+)"/)?.[1];
 check("shared stylesheet is linked", stylesheetHref === "styles.css?v=31");
 check("stylesheet is precached for offline use", sw.includes(`"./${stylesheetHref}"`));

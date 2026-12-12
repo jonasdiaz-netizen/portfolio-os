@@ -12,6 +12,7 @@
   const time = value => new Date(value).toLocaleString("de-DE");
   let snapshot;
   let proposal;
+  const isTracking = () => snapshot?.source === "tracking-v2";
 
   function readLocal(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
@@ -86,6 +87,39 @@
     fields.set(isin, input);
     resultRows.set(isin, element("dl", undefined, row));
   }
+  function showStrategy(next, readonly) {
+    byId("dpBudget").value = next.budget / 100;
+    byId("dpBudget").readOnly = readonly;
+    for (const [isin, input] of fields) {
+      input.value = next.weights[isin] / 100;
+      input.readOnly = readonly;
+    }
+  }
+
+  function refreshFromSheet() {
+    try {
+      const state = readLocal(DYNAMIC_SHEET_KEY, {});
+      const rows = engine.trackingPositions(positions);
+      if (!rows.length && !state.proposal) return;
+      snapshot = {
+        source: "tracking-v2", rows, sheetProposal: state.proposal,
+        syncedAt: state.syncedAt ?? (Number(localStorage.getItem(LAST_SYNC_TS_KEY)) || null)
+      };
+      strategy = engine.migrateStrategy(readLocal(localKey, engine.defaultStrategy));
+      try { engine.validateStrategy(strategy); }
+      catch { strategy = engine.defaultStrategy; }
+      if (snapshot.sheetProposal) {
+        const plan = engine.trackingProposal(snapshot.sheetProposal);
+        strategy = { budget: plan.budget, weights: Object.fromEntries(plan.rows.map(row => [row.isin, row.weight])) };
+      }
+      showStrategy(strategy, Boolean(snapshot.sheetProposal));
+      run();
+    } catch (error) {
+      invalidate();
+      byId("dpStatus").textContent = error.message;
+    }
+  }
+
   const otherRows = element("div", undefined, byId("dpRows"));
 
   function readStrategy() {
@@ -129,9 +163,15 @@
   function run() {
     invalidate();
     try {
-      strategy = readStrategy();
-      if (!snapshot) throw new Error("Importiere einen Brokerreport oder lade Beispieldaten.");
-      const result = engine.calculate(snapshot, strategy);
+      if (!snapshot) throw new Error("Noch keine Scalable-I-Daten vorhanden. Starte den TrackingV2-Sync.");
+      if (!snapshot.sheetProposal) strategy = readStrategy();
+      const result = snapshot.sheetProposal ? engine.trackingProposal(snapshot.sheetProposal)
+        : isTracking() ? engine.calculateTracking(snapshot.rows, strategy) : engine.calculate(snapshot, strategy);
+      if (isTracking()) {
+        byId("dpSource").textContent = "TrackingV2 · Depotwert " + money(result.total)
+          + (snapshot.syncedAt ? " · Letzter Sync " + time(snapshot.syncedAt) : "")
+          + (snapshot.sheetProposal ? " · Ziel und Budget im Sheet pflegen" : " · Vorschau aus synchronisierten Sheet-Positionen");
+      }
       const chart = byId("dpAllocation");
       chart.replaceChildren();
       for (const row of result.rows) {
@@ -139,7 +179,7 @@
         if (!list) {
           const position = element("div", undefined, otherRows);
           position.className = "dynamic-position";
-          element("strong", row.name + " · " + row.isin, position);
+          element("strong", row.name + (row.isin ? " · " + row.isin : ""), position);
           element("span", "Ziel 0 %", position);
           list = element("dl", undefined, position);
         }
@@ -154,20 +194,27 @@
       if (snapshot.otherValue) element("p", "Weitere Depotwerte · " + percent(snapshot.otherValue / result.total * 10000) + " / 0 %", chart);
       const projection = byId("dpProjection");
       projection.replaceChildren();
-      for (const { month, value } of engine.project(snapshot, strategy)) {
+      const forecast = isTracking()
+        ? [1, 3, 6, 12].map(month => ({ month, value: result.total + month * result.invested }))
+        : engine.project(snapshot, strategy);
+      byId("dpForecastNote").textContent = isTracking()
+        ? "Bei konstanten Kursen und gleichbleibender vorgeschlagener Gesamtrate, ohne Gebühren."
+        : "Monatliche Neuberechnung bei konstanten Kursen, ohne Gebühren.";
+      for (const { month, value } of forecast) {
         const row = element("p", undefined, projection);
         row.className = "split";
         element("span", "Monat " + month, row);
         element("strong", money(value), row);
       }
-      const unavailable = result.rows.filter(row => snapshot.limits[row.isin]?.unavailable === true);
+      const unavailable = result.rows.filter(row => snapshot.limits?.[row.isin]?.unavailable === true);
       const hasExistingUnavailablePlan = unavailable.some(row => row.currentRate > 0);
       byId("dpStatus").textContent = "Vorschlag " + money(result.invested) + " / Monat · frei " + money(result.remainder)
+        + (isTracking() ? " · Brokerlimits und tatsächliche Raten vor Freigabe im Chat abgleichen." : "")
         + (unavailable.length ? " · Sparplankonfiguration nicht verfügbar für " + unavailable.map(row => row.name).join(", ") + "." : "")
         + (hasExistingUnavailablePlan ? " · Bestehende Rate zuerst bei Scalable prüfen. Freigabevorschau pausiert." : "")
         + (snapshot.unmanagedPlans?.length ? " · Separate Krypto-Sparpläne vor Umsetzung im Broker prüfen." : "");
       proposal = result;
-      byId("dpReview").disabled = hasExistingUnavailablePlan;
+      byId("dpReview").disabled = isTracking() || hasExistingUnavailablePlan;
     } catch (error) {
       byId("dpStatus").textContent = error.message;
     }
@@ -175,6 +222,8 @@
 
   function loadSnapshot(next) {
     snapshot = engine.validateSnapshot(next);
+    strategy = engine.migrateStrategy(readLocal(localKey, engine.defaultStrategy));
+    showStrategy(strategy, false);
     const demo = snapshot.source === "demo";
     const total = snapshot.positions.reduce((value, row) => value + row.value, snapshot.otherValue ?? 0);
     byId("dpSource").textContent = demo ? "Beispieldaten · fiktiver Depotwert " + money(total)
@@ -211,9 +260,14 @@
     });
   });
   byId("dpRun").addEventListener("click", run);
+  byId("dpSheetSync").addEventListener("click", async () => {
+    byId("dpStatus").textContent = "TrackingV2 wird synchronisiert …";
+    await syncFromSheet();
+    if (byId("dpStatus").textContent === "TrackingV2 wird synchronisiert …") run();
+  });
   byId("dpStrategy").addEventListener("click", () => {
     try {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(readStrategy(), null, 2)], { type: "application/json" }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot?.sheetProposal ? strategy : readStrategy(), null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
       link.download = "scalable-i-strategy.json";
@@ -255,4 +309,6 @@
   });
   invalidate();
   renderHistory();
+  window.DynamicPortfolioView = { refreshFromSheet };
+  refreshFromSheet();
 })();

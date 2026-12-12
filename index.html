@@ -497,12 +497,13 @@
   <section id="dynamicportfolio" class="view">
     <div class="card">
       <h2>Dynamic Portfolio · Scalable I</h2>
-      <p class="sub" id="dpSource">Importiere einen privaten Scalable-CLI-Report oder lade Beispieldaten.</p>
+      <p class="sub" id="dpSource">TrackingV2 wird über den privaten Google-Sheet-Sync geladen.</p>
       <div class="dynamic-controls">
         <label class="field" for="dpFile">Privaten Brokerreport importieren<input id="dpFile" type="file" accept=".json,application/json"></label>
         <label class="field" for="dpBudget">Monatsbudget (€)<input id="dpBudget" type="number" min="0" step=".01" inputmode="decimal"></label>
       </div>
       <div class="toolbar">
+        <button class="btn secondary" type="button" id="dpSheetSync">TrackingV2 synchronisieren</button>
         <button class="btn secondary" type="button" id="dpDemo">Beispieldaten laden</button>
         <button class="btn secondary" type="button" id="dpStrategy">Strategie exportieren</button>
       </div>
@@ -519,7 +520,7 @@
     </div>
     <div class="grid2">
       <div class="card"><h2>Portfolioallokation</h2><div id="dpAllocation">–</div></div>
-      <div class="card"><h2>Entwicklungsvorschau</h2><p class="sub">Monatliche Neuberechnung bei konstanten Kursen, ohne Gebühren.</p><div id="dpProjection">–</div></div>
+      <div class="card"><h2>Entwicklungsvorschau</h2><p class="sub" id="dpForecastNote">Monatliche Neuberechnung bei konstanten Kursen, ohne Gebühren.</p><div id="dpProjection">–</div></div>
     </div>
     <div class="card"><h2>Historie</h2><div id="dpHistory"></div></div>
   </section>
@@ -550,6 +551,7 @@ const CASH_INTEREST_FALLBACK_RATE = 2.6;
 const DEFAULT_SYNC_SECRET = "";
 const SYNC_TIMEOUT_MS = 180000;
 const AUTO_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
+const DYNAMIC_SHEET_KEY = "portfolio_os_dynamic_sheet_v1";
 const LAST_SYNC_TS_KEY = "portfolio_os_v19_last_sync_ts";
 const SHEET_POSITION_FIELDS = {
   fundamentalGrowth: [
@@ -2362,7 +2364,7 @@ document.getElementById("syncNowBtn").addEventListener("click",()=>{saveSyncSett
 document.getElementById("resetBtn").addEventListener("click",()=>{
   if(!confirm("Investment-, Immobilien-, Ziel- und Allokationsdaten auf Startwerte zurücksetzen?"))return;
   positions=clone(SEED_POSITIONS);properties=clone(SEED_PROPERTIES);growthOverrides={};goals=[];allocationTargets={};portfolioGrowthKpis=null;watchlist=[];portfolioMeta=[];portfolioHistory=[];
-  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,LAST_SYNC_TS_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
+  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,DYNAMIC_SHEET_KEY,LAST_SYNC_TS_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
   persist();loadCashEditor();clearForm();clearPropertyForm();clearGoalForm();render();renderHealth();
 });
 
@@ -2464,6 +2466,10 @@ async function syncFromSheet(isAuto=false){
     const stamp=(Number.isNaN(syncDate.getTime())?new Date():syncDate).toLocaleString("de-DE");
     localStorage.setItem("portfolio_os_v4_last_sync",stamp);
     localStorage.setItem(LAST_SYNC_TS_KEY,String(Date.now()));
+    localStorage.setItem(DYNAMIC_SHEET_KEY, JSON.stringify({
+      syncedAt: (Number.isNaN(syncDate.getTime()) ? new Date() : syncDate).toISOString(), proposal: data.dynamic_portfolio ?? null
+    }));
+    window.DynamicPortfolioView?.refreshFromSheet();
     saveHealth(mapped.health,mapped.warnings);
     persist();render();
 
@@ -2505,7 +2511,7 @@ if ("serviceWorker" in navigator) {
 }
 </script>
 
-<script defer src="dynamic-portfolio.js?v=4"></script>
-<script defer src="dynamic-portfolio-ui.js?v=4"></script>
+<script defer src="dynamic-portfolio.js?v=5"></script>
+<script defer src="dynamic-portfolio-ui.js?v=5"></script>
 </body>
 </html>
