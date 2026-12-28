@@ -124,6 +124,13 @@ const brokerMap = Object.fromEntries(reloaded.context.brokerTotals());
 assert.equal(brokerMap["Scalable I"],10000);
 assert.equal(brokerMap["Trade Republic"],5700);
 assert.equal(brokerMap["Scalable II"],300);
+const directDelta=cashDemo.context.mapSyncPayload({positions:[
+  {name:"Demo",broker:"Scalable",value:9000},
+  {name:"Depotwertabgleich (kein zusätzliches Wertpapier)",broker:"Scalable",category:"Bewertungsabgleich",value:1000},
+  {name:"Trade Republic Guthaben",broker:"Trade Republic",asset_class:"Broker-Guthaben",sector:"Liquidität",value:700}
+]});
+assert.equal(directDelta.positions.reduce((sum,p)=>sum+p.value,0),10700);
+assert.equal(directDelta.positions.find(p=>p.name.startsWith("Depotwertabgleich")).annual_div,0);
 for(const [override,expected] of [[8000,8000],[0,9000]]){
   const mapped=cashDemo.context.mapSyncPayload({positions:[{name:"Demo",broker:"Scalable I",value:9000},{name:"Vorläufiger Bruttowert (Test)",broker:"Scalable I",value:override}]});
   assert.equal(mapped.positions.reduce((sum,p)=>sum+p.value,0),expected);
@@ -141,7 +148,7 @@ if (process.argv[2]) {
   const original = appContext(baseline, demo);
   const intentionallyChangedFunctions = new Set([
     "switchView", "renderDividendProjection", "renderForecast", "renderHistory",
-    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload", "normalizePositions", "projectedInvestedValue12m",
+    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload", "normalizePositions", "projectedInvestedValue12m", "scheduleAutoSync", "resetAppData",
     "hasDirectDividendGrowth", "effectiveDividendGrowth", "growthTotals", "aggregate", "growthPositionRows",
     "dividendGrowthRows", "positionDividendGrowthCell", "renderGrowthDiagnostics",
     "portfolioOverviewRow", "dataPositionRow", "createBackup", "syncFromSheet", "resetAppData"

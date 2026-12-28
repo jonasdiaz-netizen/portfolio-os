@@ -525,7 +525,7 @@
     <div class="card"><h2>Historie</h2><div id="dpHistory"></div></div>
   </section>
 
-  <footer class="footer"><span>Portfolio OS <span class="footer-version">v17.1</span></span><span>Google-Sheet-Sync · lokal gespeichert</span></footer>
+  <footer class="footer"><span>Portfolio OS <span class="footer-version">v17.2</span></span><span>Google-Sheet-Sync · lokal gespeichert</span></footer>
 </div>
 
 <script>
@@ -553,6 +553,8 @@ const SYNC_TIMEOUT_MS = 180000;
 const AUTO_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
 const DYNAMIC_SHEET_KEY = "portfolio_os_dynamic_sheet_v1";
 const LAST_SYNC_TS_KEY = "portfolio_os_v19_last_sync_ts";
+const SYNC_SCHEMA_KEY = "portfolio_os_sync_schema";
+const SYNC_SCHEMA_VERSION = "broker-reconciliation-2";
 const SHEET_POSITION_FIELDS = {
   fundamentalGrowth: [
     "fundamental_growth","expected_fundamental_growth","expected_fundamental_growth_3_5y",
@@ -2415,7 +2417,7 @@ document.getElementById("syncNowBtn").addEventListener("click",()=>{saveSyncSett
 document.getElementById("resetBtn").addEventListener("click",()=>{
   if(!confirm("Investment-, Immobilien-, Ziel- und Allokationsdaten auf Startwerte zurücksetzen?"))return;
   positions=clone(SEED_POSITIONS);properties=clone(SEED_PROPERTIES);growthOverrides={};goals=[];allocationTargets={};portfolioGrowthKpis=null;watchlist=[];portfolioMeta=[];portfolioHistory=[];
-  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,DYNAMIC_SHEET_KEY,LAST_SYNC_TS_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
+  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,DYNAMIC_SHEET_KEY,LAST_SYNC_TS_KEY,SYNC_SCHEMA_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
   persist();loadCashEditor();clearForm();clearPropertyForm();clearGoalForm();render();renderHealth();
 });
 
@@ -2517,6 +2519,7 @@ async function syncFromSheet(isAuto=false){
     const stamp=(Number.isNaN(syncDate.getTime())?new Date():syncDate).toLocaleString("de-DE");
     localStorage.setItem("portfolio_os_v4_last_sync",stamp);
     localStorage.setItem(LAST_SYNC_TS_KEY,String(Date.now()));
+    localStorage.setItem(SYNC_SCHEMA_KEY,SYNC_SCHEMA_VERSION);
     localStorage.setItem(DYNAMIC_SHEET_KEY, JSON.stringify({
       syncedAt: (Number.isNaN(syncDate.getTime()) ? new Date() : syncDate).toISOString(), proposal: data.dynamic_portfolio ?? null
     }));
@@ -2537,7 +2540,7 @@ async function syncFromSheet(isAuto=false){
 
 function scheduleAutoSync(){
   const lastTs=Number(localStorage.getItem(LAST_SYNC_TS_KEY)||0);
-  const fresh=Number.isFinite(lastTs)&&lastTs>0&&(Date.now()-lastTs)<AUTO_SYNC_COOLDOWN_MS;
+  const fresh=localStorage.getItem(SYNC_SCHEMA_KEY)===SYNC_SCHEMA_VERSION&&Number.isFinite(lastTs)&&lastTs>0&&(Date.now()-lastTs)<AUTO_SYNC_COOLDOWN_MS;
   if(fresh){
     const lastSync=localStorage.getItem("portfolio_os_v4_last_sync");
     if(lastSync)setSyncStatus(`Letzter Sync: ${lastSync} · Auto-Sync übersprungen (Daten noch frisch).`,"good");

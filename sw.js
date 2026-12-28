@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v46-broker-sync`;
+const CACHE = `${CACHE_PREFIX}v47-source-reconciliation`;
 const ASSETS = [
   "./index.html",
   "./styles.css?v=31",
