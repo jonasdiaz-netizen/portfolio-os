@@ -136,6 +136,43 @@ for(const [override,expected] of [[8000,8000],[0,9000]]){
   assert.equal(mapped.positions.reduce((sum,p)=>sum+p.value,0),expected);
 }
 
+const control="__PORTFOLIO_OS_TRACKING_V1__|500000|800000|1000000|300000|20000|200000|700000|10000|9000000|6000000|46000|0|0|200";
+const canonicalPayload={ok:true,meta:[{name:control}],positions:[
+  {name:"TR Aktie",broker:"Trade Republic",value:5000,annual_div:100},
+  {name:"DEGIRO Aktie",broker:"DEGIRO",value:8000,annual_div:100},
+  {name:"SC Aktie",broker:"Scalable",value:9000,annual_div:260},
+  {name:"SC II Aktie",broker:"Scalable II",value:3000},
+  {name:"Coin",broker:"Krypto",value:200,asset_class:"Krypto"}
+],cash_total:999999,private_defaults:[{name:"Legacy duplicate",value:90000,broker:"Engie"}]};
+const authorityMapped=cashDemo.context.mapSyncPayload(canonicalPayload);
+assert.equal(authorityMapped.cashTotal,7000);
+assert.equal(authorityMapped.authority.engie,2000);
+assert.equal(authorityMapped.meta.length,0);
+const reconciled=cashDemo.context.reconcileTrackingPositions(authorityMapped.positions,authorityMapped.authority);
+assert.equal(reconciled.positions.reduce((sum,p)=>sum+p.value,0),28200);
+assert.equal(reconciled.positions.find(p=>p.name==="ENGIE").source,"sheet");
+assert.ok(reconciled.warnings.some(w=>w.broker==="Scalable I"));
+assert.equal(cashDemo.context.syncTrackingProperty(authorityMapped.authority,[{name:"Old",current_value:111,remaining_debt:222}])[0].current_value,90000);
+async function testTrackingAuthoritySync(){
+  const local=appContext(html,{
+    portfolio_os_v4_sync_url:"https://example.test/sync",
+    portfolio_os_v4_positions:JSON.stringify([{name:"Legacy ENGIE",broker:"Engie",value:90000,source:"manual"},{name:"Manual stale",broker:"Trade Republic",value:100000,source:"manual"}]),
+    portfolio_os_v3_properties:JSON.stringify([{name:"Old property",current_value:333333,remaining_debt:10}]),
+    portfolio_os_v5_cash_total:"123000"
+  });
+  local.context.jsonp=async()=>canonicalPayload;
+  await local.context.syncFromSheet();
+  assert.equal(local.elements.get("mNetWorth").textContent,"65.200 €");
+  assert.equal(local.elements.get("mFinancialAssets").textContent,"35.200 €");
+  assert.equal(local.elements.get("mCash").textContent,"7.000 €");
+  assert.equal(local.elements.get("mPropertyEquity").textContent,"30.000 €");
+  const b=Object.fromEntries(local.context.brokerTotals());
+  assert.equal(b.ENGIE,2000);assert.equal(b["Scalable I"],10000);
+  assert.equal(local.context.totals().div,560);
+  local.context.jsonp=async()=>({ok:true,positions:[],meta:[]});
+  await local.context.syncFromSheet();
+  assert.equal(local.elements.get("mNetWorth").textContent,"65.200 €","missing control must not overwrite data");
+}
 for (const button of loaded.navigation) {
   loaded.context.switchView(button.dataset.view);
   assert.equal(loaded.views.filter(view => view.classList.contains("active")).length, 1);
@@ -148,7 +185,7 @@ if (process.argv[2]) {
   const original = appContext(baseline, demo);
   const intentionallyChangedFunctions = new Set([
     "switchView", "renderDividendProjection", "renderForecast", "renderHistory",
-    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload", "normalizePositions", "projectedInvestedValue12m", "scheduleAutoSync", "resetAppData",
+    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload", "normalizePositions", "projectedInvestedValue12m", "scheduleAutoSync", "resetAppData", "getCashTotal", "cashInterestAnnual", "totals", "propertyCardHeaderHtml", "dataRowActions", "saveCashManual", "deleteProperty", "deletePos", "restoreBackup", "loadCashEditor", "editProperty", "clearPropertyForm",
     "hasDirectDividendGrowth", "effectiveDividendGrowth", "growthTotals", "aggregate", "growthPositionRows",
     "dividendGrowthRows", "positionDividendGrowthCell", "renderGrowthDiagnostics",
     "portfolioOverviewRow", "dataPositionRow", "createBackup", "syncFromSheet", "resetAppData"
@@ -205,4 +242,4 @@ async function testOfflineShell() {
   assert.equal(intercepted, false, "sheet sync must not be cached");
   console.log("Runtime checks passed: empty/populated render, 12 tabs, projections, watchlist, offline HTML/CSS and cache isolation.");
 }
-testOfflineShell().catch(error => { console.error(error); process.exitCode = 1; });
+Promise.all([testOfflineShell(),testTrackingAuthoritySync()]).catch(error => { console.error(error); process.exitCode = 1; });

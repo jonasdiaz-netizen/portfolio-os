@@ -525,7 +525,7 @@
     <div class="card"><h2>Historie</h2><div id="dpHistory"></div></div>
   </section>
 
-  <footer class="footer"><span>Portfolio OS <span class="footer-version">v17.2</span></span><span>Google-Sheet-Sync · lokal gespeichert</span></footer>
+  <footer class="footer"><span>Portfolio OS <span class="footer-version">v17.3</span></span><span>Google-Sheet-Sync · lokal gespeichert</span></footer>
 </div>
 
 <script>
@@ -554,7 +554,10 @@ const AUTO_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
 const DYNAMIC_SHEET_KEY = "portfolio_os_dynamic_sheet_v1";
 const LAST_SYNC_TS_KEY = "portfolio_os_v19_last_sync_ts";
 const SYNC_SCHEMA_KEY = "portfolio_os_sync_schema";
-const SYNC_SCHEMA_VERSION = "broker-reconciliation-2";
+const SYNC_SCHEMA_VERSION = "tracking-authority-1";
+const TRACKING_AUTHORITY_KEY = "portfolio_os_tracking_authority_v1";
+const TRACKING_MIGRATION_KEY = "portfolio_os_tracking_legacy_snapshot_v1";
+const TRACKING_PREFIX = "__PORTFOLIO_OS_TRACKING_V1__|";
 const SHEET_POSITION_FIELDS = {
   fundamentalGrowth: [
     "fundamental_growth","expected_fundamental_growth","expected_fundamental_growth_3_5y",
@@ -698,6 +701,16 @@ function loadProperties(){
   catch(e){return clone(SEED_PROPERTIES)}
 }
 let positions=loadPositions(), properties=loadProperties(), editIndex=null, reEditIndex=null;
+let trackingAuthority=loadTrackingAuthority();
+function loadTrackingAuthority(){
+  try{const a=JSON.parse(localStorage.getItem(TRACKING_AUTHORITY_KEY)||"null");return a&&a.version===1?a:null}catch(_){return null}
+}
+function trackingControlled(){
+  return Boolean(trackingAuthority||String(localStorage.getItem(SYNC_URL_KEY)||"").trim());
+}
+function trackingEditNotice(){
+  alert("TrackingV2 ist die einzige Quelle für Vermögenswerte. Bitte ändere die Daten im Google Sheet und synchronisiere erneut.");
+}
 let portfolioMeta=[], portfolioHistory=[], historyRange="3M", selectedDividendMonth=null;
 try{portfolioMeta=JSON.parse(localStorage.getItem(META_KEY)||"[]")||[]}catch(_){portfolioMeta=[]}
 try{portfolioHistory=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]")||[]}catch(_){portfolioHistory=[]}
@@ -719,6 +732,7 @@ function persist(){
   document.getElementById("saveStatus").textContent="gespeichert "+new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
 }
 function getCashTotal(){
+  if(trackingAuthority)return trackingAuthority.cash;
   const raw=localStorage.getItem(CASH_TOTAL_KEY);
   if(raw===null || raw==="") return 0;
   const n=Number(raw);
@@ -741,6 +755,7 @@ function normalizeCashBreakdown(raw){
   return {accounts,reserve:sum("Liquiditätsreserve"),strategic:sum("Strategisches Cash")};
 }
 function cashInterestAnnual(cash=getCashTotal()){
+  if(trackingAuthority)return trackingAuthority.cashInterest;
   const synced=localStorage.getItem(CASH_INTEREST_KEY);
   if(synced!==null&&synced!==""){
     const n=Number(synced);
@@ -899,8 +914,60 @@ function extractPortfolioGrowthKpis(data){
   }
   return hasAny?merged:null;
 }
+// The existing private Apps Script already reads PortfolioMeta. Its control row
+// carries sheet-calculated totals in integer cents, not an investment position.
+function parseTrackingAuthority(meta){
+  const controls=(Array.isArray(meta)?meta:[]).filter(row=>String(row?.name||"").startsWith(TRACKING_PREFIX));
+  if(!controls.length)return null;
+  if(controls.length!==1)throw new Error("TrackingV2: mehr als eine Kontrollzeile.");
+  const parts=String(controls[0].name).slice(TRACKING_PREFIX.length).split("|");
+  if(parts.length!==14||parts.some((x,i)=>!/^[-]?\d+$/.test(x)||!Number.isSafeInteger(Number(x))||(i<12&&Number(x)<0)))throw new Error("TrackingV2: ungültige Kontrollwerte.");
+  const [tr,degiro,sc1,sc2,crypto,engie,cash,cashInterest,propertyValue,propertyDebt,dividend,engieDividend,engieGrowth,propertyGrowth]=parts.map(x=>Number(x)/100);
+  return {version:1,brokers:{"Trade Republic":tr,"DEGIRO":degiro,"Scalable I":sc1,"Scalable II":sc2,"Krypto":crypto},engie,cash,cashInterest,propertyValue,propertyDebt,dividend,engieDividend,engieGrowth,propertyGrowth};
+}
+function trackingBrokerName(p){
+  const names={"trade republic":"Trade Republic","degiro":"DEGIRO","scalable":"Scalable I","scalable i":"Scalable I","scalable 1":"Scalable I","scalable ii":"Scalable II","scalable 2":"Scalable II","krypto":"Krypto","crypto":"Krypto"};
+  for(const raw of [p?.source_sheet,p?.broker]){
+    const key=String(raw||"").trim().toLowerCase();
+    if(Object.prototype.hasOwnProperty.call(names,key))return names[key];
+  }
+  return null;
+}
+function reconcileTrackingPositions(incoming,a){
+  const rows=[],warnings=[],audit=[];
+  const warn=(broker,name,message)=>warnings.push({broker,name,message});
+  for(const p of incoming){
+    const broker=trackingBrokerName(p);
+    if(!broker){if(Math.abs(Number(p.value)||0)>0.005)warn(p.broker||"Unbekannt",p.name||"Position","Nicht im TrackingV2-Kontrollsatz; nicht als zusätzliches Vermögen gezählt.");continue;}
+    rows.push({...p,broker,source:"sheet"});
+  }
+  for(const [broker,target] of Object.entries(a.brokers)){
+    const group=rows.filter(p=>p.broker===broker);
+    const raw=group.reduce((sum,p)=>sum+(Number(p.value)||0),0);
+    const delta=Math.round((target-raw)*100)/100;
+    audit.push({broker,imported:raw,target,delta});
+    if(Math.abs(delta)>0.005){
+      rows.push(accountingPosition({name:"Depotwertabgleich TrackingV2 – "+broker,broker,source:"sheet",source_sheet:broker,value:delta,asset_class:"Bewertungsabgleich",note:"Differenz zwischen einzelnen Sync-Positionen und verbindlicher Sheet-Depotsumme; kein Wertpapier."},"Bewertungsabgleich"));
+      if(Math.abs(delta)>1)warn(broker,"TrackingV2-Kontrollabgleich","Einzelpositionssumme weicht um "+euro(delta,2)+" vom Sheet-Depotwert ab. Der verbindliche Sheet-Wert wird verwendet.");
+    }
+  }
+  rows.push(mapSheetPosition({name:"ENGIE",broker:"ENGIE",source:"sheet",source_sheet:"ENGIE",asset_class:"Mitarbeiterbeteiligung",sector:"Utilities",value:a.engie,shares:0,annual_div:a.engieDividend,monthly:0,fundamental_growth:a.engieGrowth,expected_dividend_growth:0,expected_growth:0,include_currency_exposure:false,currency_model:"EXCLUDE",note:"Festwert aus TrackingV2 – ENGIE; keine angenommene Ausschüttung oder Einzahlungsrate."},"sheet"));
+  const rawDiv=rows.reduce((sum,p)=>sum+(Number(p.annual_div)||0),0);
+  if(Math.abs(rawDiv-a.dividend)>1)warn("TrackingV2","Dividenden","Einzelpositions-Dividenden weichen vom Sheet-Gesamtertrag ab. Das Dashboard verwendet die Sheet-Summe.");
+  return {positions:rows,warnings,audit};
+}
+function syncTrackingProperty(a,oldProperties){
+  const previous=oldProperties.find(p=>p.source==="tracking")||(oldProperties.length===1?oldProperties[0]:{});
+  return [{...previous,name:previous.name||"Immobilie (TrackingV2)",source:"tracking",current_value:a.propertyValue,remaining_debt:a.propertyDebt,value_growth:a.propertyGrowth}];
+}
+function archiveLegacyTracking(){
+  if(!localStorage.getItem(TRACKING_MIGRATION_KEY)){
+    localStorage.setItem(TRACKING_MIGRATION_KEY,JSON.stringify({capturedAt:new Date().toISOString(),positions,properties,cash:getCashTotal()}));
+  }
+}
 function mapSyncPayload(data){
   const growthKpis=extractPortfolioGrowthKpis(data);
+  const authority=parseTrackingAuthority(data?.meta);
   const hasCash=Object.prototype.hasOwnProperty.call(data||{},"cash_total");
   const sheetCashRaw=data?.cash_components?.sheet_cash;
   const sheetCashValue=sheetCashRaw!==null&&sheetCashRaw!==undefined&&sheetCashRaw!==""?Number(sheetCashRaw):NaN;
@@ -914,10 +981,11 @@ function mapSyncPayload(data){
     ?normalizeSyncAccounting(data.positions.map(p=>mapSheetPosition({...p,source:"sheet"},"sheet")).filter(p=>!isCashLikePosition(p)||isEmbeddedBrokerCash(p)))
     :null;
   return {
-    cashTotal:Number.isFinite(cashValue)?cashValue:null,
-    cashInterestAnnual:Number.isFinite(cashInterestValue)?cashInterestValue:null,
+    authority,
+    cashTotal:authority?authority.cash:(Number.isFinite(cashValue)?cashValue:null),
+    cashInterestAnnual:authority?authority.cashInterest:(Number.isFinite(cashInterestValue)?cashInterestValue:null),
     cashBreakdown:normalizeCashBreakdown(data?.cash_components),
-    meta:Array.isArray(data?.meta)?data.meta:null,
+    meta:Array.isArray(data?.meta)?data.meta.filter(row=>!String(row?.name||"").startsWith(TRACKING_PREFIX)):null,
     history:Array.isArray(data?.history)?data.history:null,
     growthKpis,
     watchlist:Array.isArray(data?.watchlist)?data.watchlist.map(mapWatchlistItem).filter(Boolean):null,
@@ -994,7 +1062,7 @@ function totals(){
   const investedValue=positions.reduce((a,p)=>a+(+p.value||0),0);
   const cash=getCashTotal();
   const financialValue=investedValue+cash;
-  const portfolioDividend=positions.reduce((a,p)=>a+(+p.annual_div||0),0);
+  const portfolioDividend=trackingAuthority?trackingAuthority.dividend:positions.reduce((a,p)=>a+(+p.annual_div||0),0);
   const cashInterest=cashInterestAnnual(cash);
   const div=portfolioDividend+cashInterest;
   const monthly=positions.reduce((a,p)=>a+(+p.monthly||0),0);
@@ -1977,6 +2045,7 @@ function positionMatchesQuery(p,q){
   return `${p.name} ${p.broker} ${p.note||""} ${p.source||""}`.toLowerCase().includes(q);
 }
 function dataRowActions(p,i){
+  if(trackingControlled()&&(p.source_sheet==="ENGIE"||isValuationAdjustment(p)||isEmbeddedBrokerCash(p)))return '<span class="pill">TrackingV2</span>';
   return p.source==="sheet"
     ? `<button class="btn small secondary" data-action="edit-position" data-index="${i}">Growth</button>`
     : `<button class="btn small secondary" data-action="edit-position" data-index="${i}">Edit</button> <button class="btn small danger" data-action="delete-position" data-index="${i}">Delete</button>`;
@@ -2005,7 +2074,7 @@ function renderRealEstateTotals(rt){
 }
 function propertyCardHeaderHtml(p,i){
   return `<div class="property-head"><div><div class="property-title">${esc(p.name)}</div><div class="property-location">${esc(p.location||"")}</div></div>
-    <div><button class="btn small secondary" data-action="edit-property" data-index="${i}">Edit</button> <button class="btn small danger" data-action="delete-property" data-index="${i}">Delete</button></div></div>`;
+    <div><button class="btn small secondary" data-action="edit-property" data-index="${i}">${trackingControlled()?"Prognoseannahmen":"Edit"}</button> ${trackingControlled()?"":'<button class="btn small danger" data-action="delete-property" data-index="'+i+'">Delete</button>'}</div></div>`;
 }
 function propertyKpiRowHtml(p,pr,cf){
   return `<div class="kpirow">
@@ -2076,6 +2145,7 @@ function clearPropertyForm(){
   document.getElementById("rAsOf").value="2026-08-11";
   document.getElementById("rTarget").value="2033-12-31";
   document.getElementById("rNote").value="";
+  ["rValue","rDebt","rValueGrowth"].forEach(id=>document.getElementById(id).disabled=trackingControlled());
 }
 function editProperty(i){
   if(!Number.isInteger(i)||!properties[i])return;
@@ -2095,10 +2165,12 @@ function editProperty(i){
   document.getElementById("rAsOf").value=p.debt_as_of||"2026-08-11";
   document.getElementById("rTarget").value=p.target_date||"2033-12-31";
   document.getElementById("rNote").value=p.note||"";
+  ["rValue","rDebt","rValueGrowth"].forEach(id=>document.getElementById(id).disabled=trackingControlled());
   switchView("realestate");
   window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"});
 }
 function deleteProperty(i){
+  if(trackingControlled()){trackingEditNotice();return;}
   if(!Number.isInteger(i)||!properties[i])return;
   if(!confirm(`"${properties[i].name}" wirklich löschen?`)) return;
   properties.splice(i,1);
@@ -2109,9 +2181,11 @@ function deleteProperty(i){
 
 function loadCashEditor(){
   const el=document.getElementById("cashManualValue");
-  if(el) el.value=getCashTotal();
+  if(el){el.value=getCashTotal();el.disabled=trackingControlled();}
+  const save=document.getElementById("cashSaveBtn");if(save)save.disabled=trackingControlled();
 }
 function saveCashManual(){
+  if(trackingControlled()){trackingEditNotice();return;}
   const el=document.getElementById("cashManualValue");
   const value=Math.max(0,Number(el?.value||0));
   localStorage.setItem(CASH_TOTAL_KEY,String(value));
@@ -2242,7 +2316,7 @@ function renderHealth(payload=loadHealth()){
 
   if(total>0){
     banner.style.display="block";
-    banner.innerHTML=`⚠ ${total} Datenhinweis${total===1?"":"e"} erkannt. Portfolio OS verwendet bei fehlerhaften Kurs-/Dividendenquellen nach Möglichkeit den letzten gültigen Wert. Details unter Sync → Sheet Health.`;
+    banner.innerHTML=`⚠ ${total} Datenhinweis${total===1?"":"e"} erkannt. TrackingV2 ist die Quelle der Vermögenssummen. Abweichungen zwischen Einzelpositionen und Sheet-Summen sind unter Sync → Sheet Health sichtbar.`;
   }else{
     banner.style.display="none";
   }
@@ -2268,6 +2342,7 @@ function editPos(i){
   switchView("data");window.scrollTo({top:130,behavior:"smooth"});
 }
 function deletePos(i){
+  if(trackingControlled()){trackingEditNotice();return;}
   if(!Number.isInteger(i)||!positions[i])return;
   if(positions[i]?.source==="sheet"){alert("Diese Position kommt aus Google Sheets. Lösche sie dort; beim nächsten Sync verschwindet sie hier.");return}
   if(!confirm(`"${positions[i].name}" wirklich löschen?`))return;
@@ -2299,6 +2374,7 @@ document.getElementById("allocInvestment").addEventListener("input",renderAlloca
 document.getElementById("allocCurrentBtn").addEventListener("click",setCurrentAllocationAsTarget);
 document.getElementById("allocClearBtn").addEventListener("click",clearAllocationTargets);
 document.getElementById("saveBtn").addEventListener("click",()=>{
+  if(trackingControlled()&&(editIndex===null||positions[editIndex]?.source!=="sheet"||positions[editIndex]?.source_sheet==="ENGIE"||isValuationAdjustment(positions[editIndex])||isEmbeddedBrokerCash(positions[editIndex]))){trackingEditNotice();return;}
   const p=getForm();
   if(!p.name){alert("Bitte Positionsnamen eingeben.");return}
   if(editIndex===null){
@@ -2320,13 +2396,22 @@ document.getElementById("projectionSavingsInput").addEventListener("change",save
 document.getElementById("search").addEventListener("input",renderData);
 ["fg","fc","fr"].forEach(id=>document.getElementById(id).addEventListener("input",renderForecast));
 
-document.getElementById("rSaveBtn").addEventListener("click",()=>{const p=getPropertyForm();if(reEditIndex===null)properties.push(p);else properties[reEditIndex]=p;persist();clearPropertyForm();render()});
+document.getElementById("rSaveBtn").addEventListener("click",()=>{
+  const p=getPropertyForm();
+  if(trackingControlled()){
+    if(!trackingAuthority||reEditIndex===null||!properties[reEditIndex]){trackingEditNotice();return;}
+    properties[reEditIndex]={...properties[reEditIndex],...p,source:"tracking",current_value:trackingAuthority.propertyValue,remaining_debt:trackingAuthority.propertyDebt,value_growth:trackingAuthority.propertyGrowth};
+  }else if(reEditIndex===null)properties.push(p);else properties[reEditIndex]=p;
+  persist();clearPropertyForm();render();
+});
 document.getElementById("rCancelBtn").addEventListener("click",clearPropertyForm);
 
 function createBackup(){
   return {
     schemaVersion:17,
-    appVersion:"17.1",
+    appVersion:"17.3",
+    trackingAuthority,
+    legacyTrackingSnapshot:JSON.parse(localStorage.getItem(TRACKING_MIGRATION_KEY)||"null"),
     exportedAt:new Date().toISOString(),
     positions,
     properties,
@@ -2345,6 +2430,7 @@ function createBackup(){
   };
 }
 function restoreBackup(backup){
+  if(trackingControlled())throw new Error("Vermögensdaten kommen aus TrackingV2. Ein lokales Backup darf sie nicht überschreiben.");
   if(Array.isArray(backup)){
     positions=normalizePositions(backup);
     return;
@@ -2396,7 +2482,7 @@ document.getElementById("exportBtn").addEventListener("click",()=>{
   const blob=new Blob([JSON.stringify(createBackup(),null,2)],{type:"application/json"});
   const link=document.createElement("a");
   link.href=URL.createObjectURL(blob);
-  link.download="portfolio-os-v17.1-backup.json";
+  link.download="portfolio-os-v17.3-backup.json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),0);
 });
@@ -2416,8 +2502,8 @@ document.getElementById("syncNowBtn").addEventListener("click",()=>{saveSyncSett
 
 document.getElementById("resetBtn").addEventListener("click",()=>{
   if(!confirm("Investment-, Immobilien-, Ziel- und Allokationsdaten auf Startwerte zurücksetzen?"))return;
-  positions=clone(SEED_POSITIONS);properties=clone(SEED_PROPERTIES);growthOverrides={};goals=[];allocationTargets={};portfolioGrowthKpis=null;watchlist=[];portfolioMeta=[];portfolioHistory=[];
-  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,DYNAMIC_SHEET_KEY,LAST_SYNC_TS_KEY,SYNC_SCHEMA_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
+  positions=clone(SEED_POSITIONS);properties=clone(SEED_PROPERTIES);trackingAuthority=null;growthOverrides={};goals=[];allocationTargets={};portfolioGrowthKpis=null;watchlist=[];portfolioMeta=[];portfolioHistory=[];
+  [GROWTH_KPI_KEY,PROJECTION_SAVINGS_KEY,WATCHLIST_KEY,CASH_TOTAL_KEY,CASH_INTEREST_KEY,CASH_BREAKDOWN_KEY,META_KEY,HISTORY_KEY,HEALTH_KEY,DYNAMIC_SHEET_KEY,LAST_SYNC_TS_KEY,SYNC_SCHEMA_KEY,TRACKING_AUTHORITY_KEY,"portfolio_os_v4_last_sync"].forEach(key=>localStorage.removeItem(key));
   persist();loadCashEditor();clearForm();clearPropertyForm();clearGoalForm();render();renderHealth();
 });
 
@@ -2469,10 +2555,11 @@ async function syncFromSheet(isAuto=false){
   try{
     setSyncStatus("Synchronisiere Google Sheet …");
     const sep=base.includes("?")?"&":"?";
-    const manualSnapshot=positions.filter(p=>p.source!=="sheet");
-    const manualValue=manualSnapshot.reduce((a,p)=>a+(+p.value||0),0);
-    const manualDiv=manualSnapshot.reduce((a,p)=>a+(+p.annual_div||0),0);
-    const manualMonthly=manualSnapshot.reduce((a,p)=>a+(+p.monthly||0),0);
+    // Legacy backend history can still require the employee amount; use the last
+    // authoritative sheet snapshot, never arbitrary local entries.
+    const manualValue=trackingAuthority?.engie||0;
+    const manualDiv=trackingAuthority?.engieDividend||0;
+    const manualMonthly=0;
     const syncUrl=base+sep+"secret="+encodeURIComponent(secret)+"&manual_present=1&manual_value="+encodeURIComponent(manualValue)+"&manual_div="+encodeURIComponent(manualDiv)+"&manual_monthly="+encodeURIComponent(manualMonthly)+"&health=0&write_history=0&ensure_trigger=0";
     const data=await jsonp(syncUrl,SYNC_TIMEOUT_MS);
     if(!data||!data.ok)throw new Error(data?.error||"Unbekannter Sync-Fehler");
@@ -2483,6 +2570,13 @@ async function syncFromSheet(isAuto=false){
     if(mapped.positions.length===0&&positions.some(p=>p.source==="sheet")&&!data.allow_empty_positions){
       throw new Error("Sync-Payload enthält 0 Sheet-Positionen. Bestehende Sheet-Positionen bleiben unverändert.");
     }
+    if(!mapped.authority)throw new Error("TrackingV2-Kontrollzeile fehlt im Sync. Letzter Bestand bleibt erhalten; bitte das aktive Apps-Script-Deployment prüfen.");
+    const reconciled=reconcileTrackingPositions(mapped.positions,mapped.authority);
+    const nextProperties=syncTrackingProperty(mapped.authority,properties);
+    archiveLegacyTracking();
+    trackingAuthority=mapped.authority;
+    localStorage.setItem(TRACKING_AUTHORITY_KEY,JSON.stringify(trackingAuthority));
+    mapped.warnings.push(...reconciled.warnings);
     if(mapped.cashTotal!==null){
       localStorage.setItem(CASH_TOTAL_KEY,String(mapped.cashTotal));
       loadCashEditor();
@@ -2499,22 +2593,16 @@ async function syncFromSheet(isAuto=false){
     const syncedGrowthKpis=mapped.growthKpis;
     if(syncedGrowthKpis){portfolioGrowthKpis=syncedGrowthKpis;localStorage.setItem(GROWTH_KPI_KEY,JSON.stringify(portfolioGrowthKpis));}
     else{portfolioGrowthKpis=null;localStorage.removeItem(GROWTH_KPI_KEY);}
-    applyPrivateDefaults(mapped.privateDefaults);
-    let incoming=mapped.positions.map(p=>{
-      const ov=growthOverrides[growthKey(p)];
+    // Only the sheet rows and its explicit reconciliation/employee records count.
+    // Old manual defaults and local quote fallbacks are not merged.
+    let incoming=reconciled.positions.map(p=>{
+      const ov=p.source_sheet==="ENGIE"||isValuationAdjustment(p)||isEmbeddedBrokerCash(p)?undefined:growthOverrides[growthKey(p)];
       const sheetDividendGrowth=parseMaybePct(p.expected_dividend_growth,false);
       p.expected_growth=sheetDividendGrowth ?? parseMaybePct(ov,false) ?? parseMaybePct(p.expected_growth,false) ?? (p.dividend_growth_explicit_na?null:defaultExpectedGrowth(p.name));
       return p;
     });
-    incoming=applyLocalFallback(incoming);
-
-    const incomingBrokers=new Set(incoming.map(p=>String(p.broker||"")));
-    const manual=positions.filter(p=>{
-      if(p.source==="sheet") return false;
-      if(p.placeholder_group==="scalable_ii" && incomingBrokers.has("Scalable II")) return false;
-      return true;
-    });
-    positions=[...incoming,...manual];
+    positions=incoming;
+    properties=nextProperties;
     const syncDate=new Date(mapped.syncedAt||Date.now());
     const stamp=(Number.isNaN(syncDate.getTime())?new Date():syncDate).toLocaleString("de-DE");
     localStorage.setItem("portfolio_os_v4_last_sync",stamp);
@@ -2528,7 +2616,7 @@ async function syncFromSheet(isAuto=false){
     persist();render();
 
     const warningCount=Math.max(0,Math.trunc(finiteOr(mapped.health?.error_count,0)))+mapped.warnings.length;
-    setSyncStatus(`Letzter Sync: ${stamp} · ${incoming.length} Sheet-Positionen${warningCount?` · ⚠ ${warningCount} Hinweise`:""}`,"good");
+    setSyncStatus(`Letzter Sync: ${stamp} · TrackingV2 · Vermögenssummen abgeglichen${warningCount?` · ⚠ ${warningCount} Hinweise`:""}`,warningCount?"warn":"good");
   }catch(err){
     const message=String(err.message||err);
     const hint=message.includes("Timeout")?" · Der Apps-Script-Lauf kann im Hintergrund noch fertig werden; bitte nicht mehrfach starten.":"";
