@@ -176,7 +176,9 @@
       const broker = normalizeName(position.broker);
       return position.source === "sheet" && ![source, broker].includes("scalable ii")
         && (source ? tabs.includes(source) : tabs.includes(broker))
-        && normalizeName(position.name) && normalizeName(position.name) !== "gesamt";
+        && normalizeName(position.name) && normalizeName(position.name) !== "gesamt"
+        && !["broker-guthaben","bewertungsabgleich"].includes(normalizeName(position.asset_class||position.category))
+        && !/^(vorläufiger bruttowert|depotwertabgleich)\b/i.test(String(position.name||"").trim());
     }).map(position => ({
       name: String(position.name).trim(), isin: String(position.isin ?? "").trim().toUpperCase(),
       value: cents(position.value), currentRate: cents(position.monthly)

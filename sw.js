@@ -1,9 +1,9 @@
 const CACHE_PREFIX = "portfolio-os-shell-";
-const CACHE = `${CACHE_PREFIX}v45-scalable-i-targets`;
+const CACHE = `${CACHE_PREFIX}v46-broker-sync`;
 const ASSETS = [
   "./index.html",
   "./styles.css?v=31",
-  "./dynamic-portfolio.js?v=6",
+  "./dynamic-portfolio.js?v=7",
   "./dynamic-portfolio-ui.js?v=5",
   "./manifest.webmanifest",
   "./icon-192.png",

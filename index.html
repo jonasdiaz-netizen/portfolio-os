@@ -66,7 +66,7 @@
     </div>
     <h2 class="dashboard-section-title">Investment Engine</h2>
     <div class="grid5 investment-kpis">
-      <div class="card"><div class="label">Invested Portfolio</div><div class="metric" id="mValue">–</div><div class="sub">ohne Cash · <span id="syncMini">Snapshot</span></div></div>
+      <div class="card"><div class="label">Depotwert inkl. Depot-Guthaben</div><div class="metric" id="mValue">–</div><div class="sub">ohne separates Cash · <span id="syncMini">Snapshot</span></div></div>
       <div class="card"><div class="label">Annual Dividend</div><div class="metric" id="mDiv">–</div><div class="sub" id="mMonthly"></div></div>
       <div class="card"><div class="label">Portfolio Yield</div><div class="metric" id="mYield">–</div><div class="sub">Ertrag ÷ Financial Assets</div></div>
       <div class="card"><div class="label">Expected Fundamental Growth</div><div class="metric" id="mFundamentalGrowth">–</div><div class="sub" id="mFundamentalCoverage">gewichtet nach Positionswert</div></div>
@@ -672,7 +672,7 @@ function mapSheetPosition(p,source="manual"){
   };
 }
 function normalizePositions(arr){
-  return (arr||[]).map(p=>mapSheetPosition(p));
+  return normalizeSyncAccounting((arr||[]).map(p=>mapSheetPosition(p)));
 }
 function defaultExpectedGrowth(name){
   const n=String(name||"").toLowerCase();
@@ -772,6 +772,56 @@ function money(value,currency="EUR",dec=2){
   if(cur==="GBp")return `${num(value,dec)} GBp`;
   return `${num(value,dec)} ${cur}`;
 }
+// Explicit account balances belong to their broker, not the separate cash reserve.
+// A temporary confirmed total is an override, never a second security.
+function isEmbeddedBrokerCash(p){
+  return [p?.category,p?.asset_class].some(v=>String(v||"").trim().toLowerCase()==="broker-guthaben")
+    || /^(trade republic|scalable ii) guthaben$/i.test(String(p?.name||"").trim());
+}
+function isValuationAdjustment(p){
+  return String(p?.asset_class||"").toLowerCase()==="bewertungsabgleich"
+    || /^depotwertabgleich\b/i.test(String(p?.name||"").trim());
+}
+function isBrokerTotalOverride(p){
+  return p?.source==="sheet" && /^vorläufiger bruttowert\b/i.test(String(p?.name||"").trim());
+}
+function accountingPosition(p,assetClass){
+  return {...p,asset_class:assetClass,category:assetClass,sector:assetClass,
+    shares:0,annual_div:0,monthly:0,expected_growth:0,expected_dividend_growth:0,
+    fundamental_growth:0,fcf_share_growth:0,currency_model:"EXCLUDE",include_currency_exposure:false,stale:false};
+}
+function normalizeSyncAccounting(rows){
+  const normal=[], overrides=new Map();
+  const brokerKey=p=>String(p.broker||p.source_sheet||"").trim().toLowerCase();
+  for(const p of rows){
+    if(isBrokerTotalOverride(p)){
+      const value=Number(p.value);
+      if(!Number.isFinite(value)||value<0)throw new Error("Ungültiger vorläufiger Depotwert.");
+      // Zero means the override has expired; discard it after a fresh snapshot.
+      if(value===0)continue;
+      const key=brokerKey(p);
+      if(!key||overrides.has(key))throw new Error("Mehrdeutiger vorläufiger Depotwert.");
+      overrides.set(key,p);
+    }else if(isEmbeddedBrokerCash(p)){
+      normal.push(accountingPosition(p,"Broker-Guthaben"));
+    }else if(isValuationAdjustment(p)){
+      normal.push(accountingPosition(p,"Bewertungsabgleich"));
+    }else{
+      normal.push(p);
+    }
+  }
+  for(const [key,p] of overrides){
+    const base=normal.filter(row=>brokerKey(row)===key&&row.source==="sheet"&&!isValuationAdjustment(row))
+      .reduce((sum,row)=>sum+(Number(row.value)||0),0);
+    // Drop any prior reconciliation for the same broker before recomputing it.
+    for(let i=normal.length-1;i>=0;i--){
+      if(brokerKey(normal[i])===key&&isValuationAdjustment(normal[i]))normal.splice(i,1);
+    }
+    const delta=Math.round((Number(p.value)-base)*100)/100;
+    if(delta!==0)normal.push(accountingPosition({...p,name:"Depotwertabgleich (kein zusätzliches Wertpapier)",value:delta},"Bewertungsabgleich"));
+  }
+  return normal;
+}
 function isCashLikePosition(p){
   return /\bcash\b/i.test([
     p?.name,
@@ -859,7 +909,7 @@ function mapSyncPayload(data){
     :data?.cash_components?.interest_annual;
   const cashInterestValue=cashInterestRaw!==null&&cashInterestRaw!==undefined&&cashInterestRaw!==""?Number(cashInterestRaw):NaN;
   const incoming=Array.isArray(data?.positions)
-    ?data.positions.map(p=>mapSheetPosition({...p,source:"sheet"},"sheet")).filter(p=>!isCashLikePosition(p))
+    ?normalizeSyncAccounting(data.positions.map(p=>mapSheetPosition({...p,source:"sheet"},"sheet")).filter(p=>!isCashLikePosition(p)||isEmbeddedBrokerCash(p)))
     :null;
   return {
     cashTotal:Number.isFinite(cashValue)?cashValue:null,
@@ -1228,7 +1278,8 @@ function positionProjectionRate12m(p){
 function projectedInvestedValue12m(){
   let value=0,covered=0,total=0;
   for(const p of positions){
-    const current=Math.max(0,+p.value||0);
+    const current=+p.value||0;
+    if(isValuationAdjustment(p)){value+=current;continue;}
     if(current<=0)continue;
     total+=current;
     const rate=positionProjectionRate12m(p);
@@ -2511,7 +2562,7 @@ if ("serviceWorker" in navigator) {
 }
 </script>
 
-<script defer src="dynamic-portfolio.js?v=6"></script>
+<script defer src="dynamic-portfolio.js?v=7"></script>
 <script defer src="dynamic-portfolio-ui.js?v=5"></script>
 </body>
 </html>

@@ -94,6 +94,41 @@ const mappedCash = cashDemo.context.mapSyncPayload({
 });
 assert.equal(mappedCash.cashTotal, 62727.14, "uses sheet cash, not legacy fixed addition");
 assert.equal(mappedCash.cashBreakdown.strategic, 12000);
+// Accounting regression: a total override replaces, rather than adds to, security values.
+const synced = cashDemo.context.mapSyncPayload({
+  cash_total: 7000,
+  positions: [
+    {name:"Demo A",broker:"Scalable I",value:9000,annual_div:360},
+    {name:"Vorläufiger Bruttowert (Test)",broker:"Scalable I",value:10000},
+    {name:"Demo B",broker:"Trade Republic",value:5000,annual_div:100},
+    {name:"Trade Republic Guthaben",broker:"Trade Republic",asset_class:"Broker-Guthaben",sector:"Cash",value:700,annual_div:999,monthly:999},
+    {name:"Scalable II Guthaben",broker:"Scalable II",category:"Broker-Guthaben",value:300},
+    {name:"DEGIRO Cash",broker:"DEGIRO",value:1200}
+  ]
+});
+assert.equal(synced.positions.reduce((sum,p)=>sum+p.value,0),16000);
+assert.equal(synced.positions.reduce((sum,p)=>sum+p.annual_div,0),460);
+assert.equal(synced.cashTotal,7000);
+assert.equal(synced.positions.find(p=>p.asset_class==="bewertungsabgleich"||p.asset_class==="Bewertungsabgleich").value,1000);
+assert.ok(!synced.positions.some(p=>p.name.startsWith("Vorläufiger")));
+const reloaded = appContext(html,{
+  portfolio_os_v4_positions:JSON.stringify(synced.positions),
+  portfolio_os_v5_cash_total:String(synced.cashTotal),
+  portfolio_os_v3_properties:JSON.stringify([{name:"Demo Immobilie",current_value:90000,remaining_debt:60000}])
+});
+assert.equal(reloaded.elements.get("mNetWorth").textContent,"53.000 €");
+assert.equal(reloaded.elements.get("mFinancialAssets").textContent,"23.000 €");
+assert.equal(reloaded.elements.get("mCash").textContent,"7.000 €");
+assert.equal(reloaded.elements.get("mPropertyEquity").textContent,"30.000 €");
+const brokerMap = Object.fromEntries(reloaded.context.brokerTotals());
+assert.equal(brokerMap["Scalable I"],10000);
+assert.equal(brokerMap["Trade Republic"],5700);
+assert.equal(brokerMap["Scalable II"],300);
+for(const [override,expected] of [[8000,8000],[0,9000]]){
+  const mapped=cashDemo.context.mapSyncPayload({positions:[{name:"Demo",broker:"Scalable I",value:9000},{name:"Vorläufiger Bruttowert (Test)",broker:"Scalable I",value:override}]});
+  assert.equal(mapped.positions.reduce((sum,p)=>sum+p.value,0),expected);
+}
+
 for (const button of loaded.navigation) {
   loaded.context.switchView(button.dataset.view);
   assert.equal(loaded.views.filter(view => view.classList.contains("active")).length, 1);
@@ -106,7 +141,7 @@ if (process.argv[2]) {
   const original = appContext(baseline, demo);
   const intentionallyChangedFunctions = new Set([
     "switchView", "renderDividendProjection", "renderForecast", "renderHistory",
-    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload",
+    "mapSheetPosition", "extractPortfolioGrowthKpis", "mapSyncPayload", "normalizePositions", "projectedInvestedValue12m",
     "hasDirectDividendGrowth", "effectiveDividendGrowth", "growthTotals", "aggregate", "growthPositionRows",
     "dividendGrowthRows", "positionDividendGrowthCell", "renderGrowthDiagnostics",
     "portfolioOverviewRow", "dataPositionRow", "createBackup", "syncFromSheet", "resetAppData"
@@ -153,7 +188,7 @@ async function testOfflineShell() {
   listeners.activate(lifecycle); await completion;
   assert.ok(stores.has("unrelated-app-cache"));
   assert.ok(!stores.has("portfolio-os-shell-old"));
-  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=6", "dynamic-portfolio-ui.js?v=5"].map(asset => [origin + asset, "cors"])]) {
+  for (const [url, mode] of [[origin, "navigate"], ...["styles.css?v=31", "dynamic-portfolio.js?v=7", "dynamic-portfolio-ui.js?v=5"].map(asset => [origin + asset, "cors"])]) {
     let response;
     listeners.fetch({ request: { url, mode, method: "GET" }, respondWith(promise) { response = promise; } });
     assert.ok((await response)?.length > 0, `offline response: ${url}`);
